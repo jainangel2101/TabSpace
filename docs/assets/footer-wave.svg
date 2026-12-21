@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 110" width="1200" height="110" role="img" aria-label="TabSpace footer wave">
+  <defs>
+    <linearGradient id="waveA" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#8b9cf6" stop-opacity="0.28"/>
+      <stop offset="50%" stop-color="#a78bfa" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#5fc497" stop-opacity="0.28"/>
+    </linearGradient>
+    <linearGradient id="waveB" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#5fc497" stop-opacity="0.18"/>
+      <stop offset="50%" stop-color="#8b9cf6" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#a78bfa" stop-opacity="0.18"/>
+    </linearGradient>
+    <style>
+      .w1 { animation: swayA 9s ease-in-out infinite alternate; }
+      .w2 { animation: swayB 11s ease-in-out infinite alternate; }
+      @keyframes swayA { 0% { transform: translateX(0px); } 100% { transform: translateX(-28px); } }
+      @keyframes swayB { 0% { transform: translateX(0px); } 100% { transform: translateX(26px); } }
+    </style>
+  </defs>
+  <rect width="1200" height="110" rx="14" fill="#090b10"/>
+  <path class="w1" d="M-40 62 C 180 18, 380 96, 620 56 C 860 16, 1020 88, 1260 48 L 1260 120 L -40 120 Z" fill="url(#waveA)"/>
+  <path class="w2" d="M-40 76 C 220 102, 420 28, 660 68 C 900 104, 1040 34, 1260 72 L 1260 120 L -40 120 Z" fill="url(#waveB)"/>
+</svg>
