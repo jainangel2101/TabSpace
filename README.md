@@ -4,15 +4,21 @@
 
 TabSpace is a local-first, cross-browser workspace and tab manager. Create focused workspaces, save browsing sessions, and restore them when you return to a task.
 
-## Current foundation
+## Documentation
 
-- WXT + React + TypeScript extension scaffold
+Full product & engineering specifications live in [`docs/`](./docs/README.md):
+- [PRD](./docs/PRD.md) · [Architecture](./docs/ARCHITECTURE.md) · [Data Model (Dexie v2)](./docs/DATA_MODEL.md)
+- [Feature Specifications](./docs/FEATURE_SPECIFICATIONS.md) · [UI/UX Spec](./docs/UI_UX_SPEC.md) · [Roadmap](./docs/IMPLEMENTATION_ROADMAP.md) · [ADRs](./docs/DECISIONS.md)
+
+## Current milestone (Milestone 1)
+
+- WXT + React + TypeScript extension scaffold (Chrome, Edge, Firefox)
 - Popup, side-panel page, and full dashboard page
-- IndexedDB persistence through Dexie
-- Workspace create, rename, delete, save-tabs, and restore-tabs flows
-- Browser API access isolated behind a service module
-- Chrome/Edge and Firefox build scripts
-- Minimal responsive interface with a dark visual system
+- Revised Dexie v2 schema with non-destructive v1 → v2 migration
+- Strict separation between live tabs, saved resources, and historical snapshots
+- Workspace engine: CRUD, pin/favourite, archive/restore, duplicate, drag reorder, collections, templates, activity log, duplicate detection, JSON backup export
+- Customization Studio: Global & per-workspace theme overrides, dark/light/system mode, accents, gradients, local wallpaper upload, typography, UI style, density, glass/solid surfaces, 4 layouts, modular widgets, and reusable profiles
+- Browser API access isolated behind `src/services/browser.ts`
 
 ## Requirements
 

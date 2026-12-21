@@ -29,5 +29,10 @@
     "vite": "^6.0.7",
     "vitest": "^2.1.8",
     "wxt": "^0.19.29"
+  },
+  "overrides": {
+    "@wxt-dev/module-react": {
+      "@vitejs/plugin-react": "^4.7.0"
+    }
   }
 }
