@@ -4,26 +4,20 @@ import {
   extractDomain,
   isValidHexColor,
   normalizeUrl,
+  savedUrlKey,
 } from "../database/defaults";
 import type {
   DuplicateGroup,
-  SavedSession,
   SavedTab,
-  SessionTabEntry,
   TabCollection,
   TabSpaceBackupEnvelope,
   TemplateCategory,
   Workspace,
-  WorkspaceActivity,
   WorkspaceActivityType,
   WorkspaceBehavior,
   WorkspaceTemplate,
 } from "../types";
-import {
-  getCurrentWindowTabs,
-  restoreSessionEntries,
-  restoreTabs,
-} from "./browser";
+import { isSupportedUrl } from "./browser";
 
 export interface CreateWorkspaceInput {
   name: string;
@@ -82,15 +76,6 @@ async function logActivity(
     summary,
     timestamp,
   });
-}
-
-export async function listWorkspaces(
-  options: { includeArchived?: boolean } = { includeArchived: true },
-): Promise<Workspace[]> {
-  await ensureDatabaseSeeded();
-  const all = await db.workspaces.toArray();
-  const filtered = options.includeArchived === false ? all.filter((ws) => !ws.isArchived) : all;
-  return sortWorkspaces(filtered);
 }
 
 export async function createWorkspace(
@@ -253,10 +238,6 @@ export async function updateWorkspace(
   return next;
 }
 
-export async function renameWorkspace(id: string, name: string): Promise<void> {
-  await updateWorkspace(id, { name });
-}
-
 export async function togglePinWorkspace(id: string): Promise<Workspace> {
   const existing = await db.workspaces.get(id);
   if (!existing) throw new Error("Workspace not found.");
@@ -325,10 +306,7 @@ export async function duplicateWorkspace(id: string): Promise<Workspace> {
 
   await db.transaction(
     "rw",
-    db.workspaces,
-    db.collections,
-    db.tabs,
-    db.activity,
+    [db.workspaces, db.collections, db.tabs, db.activity, db.tasks, db.notes],
     async () => {
       await db.workspaces.add(copy);
 
@@ -367,6 +345,14 @@ export async function duplicateWorkspace(id: string): Promise<Workspace> {
         await db.tabs.bulkAdd(clonedTabs);
       }
 
+      const [tasks, notes] = await Promise.all([
+        db.tasks.where("workspaceId").equals(id).toArray(),
+        db.notes.where("workspaceId").equals(id).toArray(),
+      ]);
+      const own = <T,>(row: T) => ({ ...row, id: crypto.randomUUID(), workspaceId: copy.id });
+      await db.tasks.bulkAdd(tasks.map(own));
+      await db.notes.bulkAdd(notes.map(own));
+
       await logActivity(copy.id, "duplicated", `Duplicated from "${source.name}"`, now);
     },
   );
@@ -390,11 +376,7 @@ export async function touchWorkspaceAccess(id: string): Promise<void> {
 export async function deleteWorkspace(id: string): Promise<void> {
   await db.transaction(
     "rw",
-    db.workspaces,
-    db.collections,
-    db.tabs,
-    db.sessions,
-    db.activity,
+    [db.workspaces, db.collections, db.tabs, db.sessions, db.activity, db.tasks, db.notes],
     async () => {
       // Re-parent child sub-workspaces instead of silently destroying them.
       await db.workspaces.where("parentId").equals(id).modify({ parentId: null });
@@ -403,6 +385,8 @@ export async function deleteWorkspace(id: string): Promise<void> {
       await db.tabs.where("workspaceId").equals(id).delete();
       await db.sessions.where("workspaceId").equals(id).delete();
       await db.activity.where("workspaceId").equals(id).delete();
+      await db.tasks.where("workspaceId").equals(id).delete();
+      await db.notes.where("workspaceId").equals(id).delete();
     },
   );
 }
@@ -453,84 +437,63 @@ export async function getWorkspaceTabs(workspaceId: string): Promise<SavedTab[]>
   return db.tabs.where("workspaceId").equals(workspaceId).sortBy("position");
 }
 
-export async function saveCurrentTabs(
-  workspaceId: string,
-  options: { sessionName?: string; trigger?: SavedSession["trigger"] } = {},
-): Promise<{ count: number; session: SavedSession }> {
-  const current = await getCurrentWindowTabs();
-  const now = Date.now();
-
-  const saved: SavedTab[] = current.map((tab, position) => ({
-    id: crypto.randomUUID(),
-    workspaceId,
-    collectionId: null,
-    title: tab.title,
-    url: tab.url,
-    domain: extractDomain(tab.url),
-    favicon: tab.favicon,
-    position,
-    tags: [],
-    isFavorite: false,
-    isPinned: tab.pinned,
-    status: "active",
-    createdAt: now,
-    updatedAt: now,
-  }));
-
-  const sessionEntries: SessionTabEntry[] = saved.map((tab) => ({
-    id: tab.id,
-    title: tab.title,
-    url: tab.url,
-    domain: tab.domain,
-    favicon: tab.favicon,
-    position: tab.position,
-    pinned: tab.isPinned,
-    windowIndex: 0,
-  }));
-
-  const session: SavedSession = {
-    id: crypto.randomUUID(),
-    workspaceId,
-    name: options.sessionName?.trim() || undefined,
-    trigger: options.trigger ?? "manual",
-    tabs: sessionEntries,
-    windowCount: 1,
-    pinnedCount: sessionEntries.filter((entry) => entry.pinned).length,
-    savedAt: now,
-  };
-
-  await db.transaction(
-    "rw",
-    db.tabs,
-    db.sessions,
-    db.workspaces,
-    db.activity,
-    async () => {
-      await db.tabs.where("workspaceId").equals(workspaceId).delete();
-      if (saved.length) await db.tabs.bulkAdd(saved);
-      await db.sessions.add(session);
-      await db.workspaces.update(workspaceId, { updatedAt: now, lastAccessedAt: now });
-      await logActivity(
-        workspaceId,
-        "tabs-saved",
-        `Saved ${saved.length} tab${saved.length === 1 ? "" : "s"} snapshot`,
-        now,
-      );
-    },
-  );
-
-  return { count: saved.length, session };
+export interface IncomingLink {
+  title: string;
+  url: string;
+  favicon?: string;
+  pinned?: boolean;
 }
 
-export async function restoreWorkspace(workspaceId: string): Promise<number> {
-  const tabs = await getWorkspaceTabs(workspaceId);
-  const count = await restoreTabs(tabs);
-  await logActivity(
-    workspaceId,
-    "session-restored",
-    `Restored ${count} saved tab${count === 1 ? "" : "s"}`,
-  );
-  return count;
+/** Adds links to a space's shelf. Never removes or rewrites what is already there. */
+export async function saveTabs(
+  workspaceId: string,
+  incoming: IncomingLink[],
+  collectionId: string | null = null,
+): Promise<{ added: number; skipped: number }> {
+  return db.transaction("rw", db.tabs, db.workspaces, db.activity, async () => {
+    if (!(await db.workspaces.get(workspaceId))) throw new Error("That space no longer exists.");
+    const existing = await getWorkspaceTabs(workspaceId);
+    const seen = new Set(existing.map((tab) => savedUrlKey(tab.url)));
+    let position = existing.reduce((max, tab) => Math.max(max, tab.position), -1) + 1;
+    const now = Date.now();
+    const fresh: SavedTab[] = [];
+    for (const link of incoming) {
+      const key = savedUrlKey(link.url);
+      if (!isSupportedUrl(link.url) || seen.has(key)) continue;
+      seen.add(key);
+      fresh.push({
+        id: crypto.randomUUID(),
+        workspaceId,
+        collectionId,
+        title: link.title.trim() || link.url,
+        url: link.url,
+        domain: extractDomain(link.url),
+        favicon: link.favicon,
+        position: position++,
+        tags: [],
+        isFavorite: false,
+        isPinned: Boolean(link.pinned),
+        status: "active",
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+    if (fresh.length) {
+      await db.tabs.bulkAdd(fresh);
+      await db.workspaces.update(workspaceId, { updatedAt: now });
+      await logActivity(workspaceId, "tabs-saved", `Kept ${fresh.length} link${fresh.length === 1 ? "" : "s"}`, now);
+    }
+    return { added: fresh.length, skipped: incoming.length - fresh.length };
+  });
+}
+
+export async function markTabOpened(id: string): Promise<void> {
+  await db.tabs.update(id, { lastOpenedAt: Date.now() });
+}
+
+/** Days since a saved link was last opened (or saved, if never opened). */
+export function idleDays(tab: Pick<SavedTab, "createdAt" | "lastOpenedAt">, now = Date.now()): number {
+  return Math.floor((now - Math.max(tab.createdAt, tab.lastOpenedAt ?? 0)) / 86_400_000);
 }
 
 export async function removeSavedTab(id: string): Promise<void> {
@@ -554,27 +517,6 @@ export async function assignTabCollection(
   collectionId: string | null,
 ): Promise<void> {
   await db.tabs.update(tabId, { collectionId, updatedAt: Date.now() });
-}
-
-export async function listWorkspaceSessions(workspaceId: string): Promise<SavedSession[]> {
-  const sessions = await db.sessions.where("workspaceId").equals(workspaceId).toArray();
-  return sessions.sort((a, b) => b.savedAt - a.savedAt);
-}
-
-export async function restoreSession(sessionId: string): Promise<number> {
-  const session = await db.sessions.get(sessionId);
-  if (!session) throw new Error("Session snapshot not found.");
-  const count = await restoreSessionEntries(session.tabs);
-  await logActivity(
-    session.workspaceId,
-    "session-restored",
-    `Time-travel restored ${count} tab${count === 1 ? "" : "s"} from snapshot`,
-  );
-  return count;
-}
-
-export async function deleteSession(sessionId: string): Promise<void> {
-  await db.sessions.delete(sessionId);
 }
 
 // --- Templates ---
@@ -637,14 +579,6 @@ export async function deleteTemplate(templateId: string): Promise<void> {
 
 // --- Activity & Backup ---
 
-export async function listWorkspaceActivity(
-  workspaceId: string,
-  limit = 15,
-): Promise<WorkspaceActivity[]> {
-  const entries = await db.activity.where("workspaceId").equals(workspaceId).toArray();
-  return entries.sort((a, b) => b.timestamp - a.timestamp).slice(0, limit);
-}
-
 export async function exportWorkspaceBackup(): Promise<TabSpaceBackupEnvelope> {
   await ensureDatabaseSeeded();
   const [
@@ -656,6 +590,8 @@ export async function exportWorkspaceBackup(): Promise<TabSpaceBackupEnvelope> {
     customizationProfiles,
     preferences,
     activity,
+    tasks,
+    notes,
   ] = await Promise.all([
     db.workspaces.toArray(),
     db.collections.toArray(),
@@ -665,16 +601,20 @@ export async function exportWorkspaceBackup(): Promise<TabSpaceBackupEnvelope> {
     db.customizationProfiles.toArray(),
     db.preferences.get("global"),
     db.activity.toArray(),
+    db.tasks.toArray(),
+    db.notes.toArray(),
   ]);
 
   return {
     format: "tabspace-backup",
-    schemaVersion: 2,
+    schemaVersion: 3,
     exportedAt: Date.now(),
     workspaces,
     collections,
     tabs,
     sessions,
+    tasks,
+    notes,
     templates,
     customizationProfiles,
     preferences: preferences ?? null,

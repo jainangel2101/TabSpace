@@ -1,89 +1,118 @@
-import type { SavedTab, SessionTabEntry } from "../types";
-
-export interface BrowserTabSnapshot {
+/** The only module that talks to the browser's tab and window APIs. */
+export interface OpenTab {
+  id: number;
+  windowId: number;
   title: string;
   url: string;
   favicon?: string;
   pinned: boolean;
-  windowId?: number;
+  active: boolean;
+}
+
+export interface OpenWindow {
+  id: number;
+  focused: boolean;
+  minimized: boolean;
+  tabs: OpenTab[];
 }
 
 export const isSupportedUrl = (url?: string): url is string =>
-  Boolean(
-    url &&
-      (url.startsWith("http://") ||
-        url.startsWith("https://") ||
-        url.startsWith("file://")),
-  );
+  Boolean(url && /^(https?|file):\/\//i.test(url));
 
-export async function getCurrentWindowTabs(): Promise<BrowserTabSnapshot[]> {
-  const tabs = await browser.tabs.query({ currentWindow: true });
-  return tabs
-    .filter((tab) => isSupportedUrl(tab.url))
-    .map((tab) => ({
-      title: tab.title?.trim() || tab.url || "Untitled tab",
-      url: tab.url!,
-      favicon: tab.favIconUrl,
-      pinned: Boolean(tab.pinned),
-      windowId: tab.windowId,
+/** Normal, non-incognito windows with the pages TabSpace is able to reopen. */
+export async function getOpenWindows(): Promise<OpenWindow[]> {
+  const windows = await browser.windows.getAll({ populate: true, windowTypes: ["normal"] });
+  return windows
+    .filter((win) => win.id !== undefined && !win.incognito)
+    .map((win) => ({
+      id: win.id!,
+      focused: Boolean(win.focused),
+      minimized: win.state === "minimized",
+      tabs: (win.tabs ?? []).flatMap((tab) => {
+        // A tab that is still loading only has pendingUrl in Chromium.
+        const url = tab.url || (tab as { pendingUrl?: string }).pendingUrl;
+        if (!isSupportedUrl(url) || tab.id === undefined) return [];
+        return [{
+          id: tab.id,
+          windowId: win.id!,
+          title: tab.title?.trim() || url,
+          url,
+          favicon: tab.favIconUrl || undefined,
+          pinned: Boolean(tab.pinned),
+          active: Boolean(tab.active),
+        }];
+      }),
     }));
 }
 
-export async function openTab(url: string, active = true): Promise<void> {
-  if (!isSupportedUrl(url)) return;
-  await browser.tabs.create({ url, active });
-}
+type Openable = { url: string; pinned?: boolean };
 
-export async function restoreTabs(
-  tabs: Array<Pick<SavedTab, "url" | "position" | "isPinned">>,
-  options: { batchSize?: number } = {},
-): Promise<number> {
-  const batchSize = Math.max(1, options.batchSize ?? 5);
-  const sorted = [...tabs]
-    .filter((tab) => isSupportedUrl(tab.url))
-    .sort((a, b) => a.position - b.position);
-
-  for (let i = 0; i < sorted.length; i += batchSize) {
-    const chunk = sorted.slice(i, i + batchSize);
-    await Promise.all(
-      chunk.map((tab) =>
-        browser.tabs.create({
-          url: tab.url,
-          active: false,
-          pinned: Boolean(tab.isPinned),
-        }),
-      ),
-    );
+/** Opens tabs in order. One page the browser refuses does not stop the rest. */
+export async function openTabsIn(windowId: number, tabs: Openable[]): Promise<number> {
+  let opened = 0;
+  for (const tab of tabs) {
+    if (!isSupportedUrl(tab.url)) continue;
+    try {
+      await browser.tabs.create({ windowId, url: tab.url, active: false, pinned: Boolean(tab.pinned) });
+      opened += 1;
+    } catch (error) {
+      console.warn("TabSpace could not reopen", tab.url, error);
+    }
   }
-  return sorted.length;
+  return opened;
 }
 
-export async function restoreSessionEntries(
-  entries: SessionTabEntry[],
-  options: { batchSize?: number } = {},
-): Promise<number> {
-  return restoreTabs(
-    entries.map((entry) => ({
-      url: entry.url,
-      position: entry.position,
-      isPinned: entry.pinned,
-    })),
-    options,
-  );
+export async function openWindow(tabs: Openable[]): Promise<{ id: number; opened: number }> {
+  const win = await browser.windows.create({ focused: true });
+  const id = win.id!;
+  const placeholder = win.tabs?.[0]?.id ?? (await browser.tabs.query({ windowId: id }))[0]?.id;
+  const opened = await openTabsIn(id, tabs);
+  if (opened && placeholder !== undefined) await browser.tabs.remove(placeholder);
+  return { id, opened };
 }
 
-export async function restoreUrls(urls: string[]): Promise<number> {
-  const valid = urls.filter((url) => isSupportedUrl(url));
-  for (const url of valid) {
-    await browser.tabs.create({ url, active: false });
+export async function showWindow(id: number): Promise<void> {
+  await browser.windows.update(id, { state: "normal" }).catch(() => undefined);
+  await browser.windows.update(id, { focused: true });
+}
+
+export async function minimizeWindow(id: number): Promise<void> {
+  await browser.windows.update(id, { state: "minimized" }).catch(() => undefined);
+}
+
+export async function focusTab(tab: Pick<OpenTab, "id" | "windowId">): Promise<void> {
+  await browser.tabs.update(tab.id, { active: true });
+  const win = await browser.windows.get(tab.windowId);
+  if (win.state === "minimized") await showWindow(tab.windowId);
+  else await browser.windows.update(tab.windowId, { focused: true });
+}
+
+export async function closeTab(id: number): Promise<void> {
+  await browser.tabs.remove(id);
+}
+
+export async function openLink(url: string): Promise<void> {
+  if (isSupportedUrl(url)) await browser.tabs.create({ url });
+}
+
+/** Reuses a dashboard in this window. One in another window belongs to that space. */
+export async function openDashboard(hash = "", windowId?: number): Promise<void> {
+  const base = browser.runtime.getURL("/dashboard.html");
+  const existing = (await browser.tabs.query(windowId === undefined ? { currentWindow: true } : { windowId })).find((tab) => tab.url?.startsWith(base));
+  if (existing?.id !== undefined && existing.windowId !== undefined) {
+    await browser.tabs.update(existing.id, { active: true, url: base + hash });
+    await focusTab({ id: existing.id, windowId: existing.windowId });
+  } else {
+    await browser.tabs.create({ url: base + hash, windowId });
   }
-  return valid.length;
 }
 
-export async function openDashboard(): Promise<void> {
-  await browser.tabs.create({ url: browser.runtime.getURL("/dashboard.html") });
-}
-
-export async function openSidePanelPage(): Promise<void> {
-  await browser.tabs.create({ url: browser.runtime.getURL("/sidepanel.html") });
+export function onTabsChanged(listener: () => void): () => void {
+  const { tabs, windows } = browser;
+  const events = [
+    tabs.onCreated, tabs.onRemoved, tabs.onUpdated, tabs.onMoved, tabs.onAttached,
+    tabs.onDetached, tabs.onActivated, windows.onCreated, windows.onRemoved, windows.onFocusChanged,
+  ] as Array<{ addListener(cb: () => void): void; removeListener(cb: () => void): void }>;
+  events.forEach((event) => event.addListener(listener));
+  return () => events.forEach((event) => event.removeListener(listener));
 }
