@@ -8,16 +8,27 @@ export default defineConfig({
   }),
   manifest: {
     name: "TabSpace",
-    description: "A cross-browser workspace and tab manager.",
-    permissions: ["tabs", "storage"],
-    action: {
-      default_title: "Open TabSpace",
-      default_popup: "popup.html",
+    description: "Give every part of your life its own browser windows, links and history.",
+    permissions: ["tabs", "storage", "alarms"],
+    optional_permissions: ["notifications"],
+    commands: {
+      "open-palette": {
+        suggested_key: { default: "Alt+Shift+K" },
+        description: "Search everything in TabSpace",
+      },
+      "quick-capture": {
+        suggested_key: { default: "Alt+Shift+S" },
+        description: "Keep the current page",
+      },
+      "open-dashboard": {
+        suggested_key: { default: "Alt+Shift+D" },
+        description: "Open TabSpace",
+      },
     },
     browser_specific_settings: {
       gecko: {
         id: "tabspace@angeljain.dev",
-        strict_min_version: "115.0",
+        strict_min_version: "128.0",
       },
     },
   },
