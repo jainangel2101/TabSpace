@@ -2,15 +2,12 @@ import { db, ensureDatabaseSeeded } from "../database/db";
 import {
   DEFAULT_APPEARANCE,
   DEFAULT_PREFERENCES,
-  GRADIENT_PRESETS,
   hexToRgb,
   isValidHexColor,
 } from "../database/defaults";
 import type {
   AppearanceSettings,
   AppPreferences,
-  CustomizationProfile,
-  DashboardWidgetConfig,
   EffectiveAppearance,
   LayoutMode,
   Workspace,
@@ -96,30 +93,6 @@ export function resolveEffectiveLayout(
   return preferences.layout ?? DEFAULT_APPEARANCE.layout;
 }
 
-export function resolveGradientCss(effective: EffectiveAppearance): string {
-  if (effective.backgroundStyle !== "gradient") return "none";
-  const preset =
-    GRADIENT_PRESETS.find((item) => item.id === effective.gradientPreset) ?? GRADIENT_PRESETS[0];
-  return effective.resolvedTheme === "dark" ? preset.dark : preset.light;
-}
-
-export function buildAppearanceCssVars(effective: EffectiveAppearance): Record<string, string> {
-  const { r, g, b } = hexToRgb(effective.accentColor);
-  const gradient = resolveGradientCss(effective);
-  const contrastText = r * 0.299 + g * 0.587 + b * 0.114 > 155 ? "#0e1118" : "#ffffff";
-
-  return {
-    "--accent": effective.accentColor,
-    "--accent-rgb": `${r}, ${g}, ${b}`,
-    "--accent-soft": effective.accentSoft,
-    "--accent-border": effective.accentBorder,
-    "--accent-ink": contrastText,
-    "--bg-gradient": gradient,
-    "--wallpaper-dim": String(Math.min(0.85, Math.max(0, effective.wallpaperDim))),
-    "--wallpaper-blur": `${Math.min(20, Math.max(0, effective.wallpaperBlur))}px`,
-  };
-}
-
 export function validateWallpaperFile(file: { type: string; size: number }): string | null {
   if (!ALLOWED_WALLPAPER_TYPES.has(file.type)) {
     return "Please choose a PNG, JPG, WebP, or GIF image.";
@@ -166,90 +139,6 @@ export async function updatePreferences(
   };
   await db.preferences.put(next);
   return next;
-}
-
-export async function updateWidgets(widgets: DashboardWidgetConfig[]): Promise<AppPreferences> {
-  const normalized = [...widgets]
-    .sort((a, b) => a.order - b.order)
-    .map((widget, index) => ({ ...widget, order: index }));
-  return updatePreferences({ widgets: normalized });
-}
-
-export async function resetPreferences(): Promise<AppPreferences> {
-  const next: AppPreferences = {
-    ...DEFAULT_PREFERENCES,
-    widgets: DEFAULT_PREFERENCES.widgets.map((widget) => ({ ...widget })),
-    updatedAt: Date.now(),
-  };
-  await db.preferences.put(next);
-  return next;
-}
-
-export async function listProfiles(): Promise<CustomizationProfile[]> {
-  await ensureDatabaseSeeded();
-  const profiles = await db.customizationProfiles.toArray();
-  return profiles.sort((a, b) => {
-    if (a.isBuiltIn !== b.isBuiltIn) return a.isBuiltIn ? -1 : 1;
-    return b.updatedAt - a.updatedAt;
-  });
-}
-
-export async function applyProfile(profileId: string): Promise<AppPreferences> {
-  await ensureDatabaseSeeded();
-  const profile = await db.customizationProfiles.get(profileId);
-  if (!profile) throw new Error("Customization profile not found.");
-  return updatePreferences({
-    ...profile.settings,
-    activeProfileId: profile.id,
-  });
-}
-
-export async function saveCurrentAsProfile(
-  name: string,
-  description = "Custom saved preset",
-): Promise<CustomizationProfile> {
-  const cleanName = name.trim();
-  if (!cleanName) throw new Error("Profile name cannot be empty.");
-  const prefs = await getPreferences();
-  const now = Date.now();
-  const profile: CustomizationProfile = {
-    id: `profile-${crypto.randomUUID()}`,
-    name: cleanName,
-    description: description.trim() || "Custom saved preset",
-    isBuiltIn: false,
-    settings: {
-      themeMode: prefs.themeMode,
-      accentColor: prefs.accentColor,
-      backgroundStyle: prefs.backgroundStyle,
-      gradientPreset: prefs.gradientPreset,
-      wallpaperDataUrl: prefs.wallpaperDataUrl,
-      wallpaperDim: prefs.wallpaperDim,
-      wallpaperBlur: prefs.wallpaperBlur,
-      fontFamily: prefs.fontFamily,
-      uiStyle: prefs.uiStyle,
-      density: prefs.density,
-      surfaceStyle: prefs.surfaceStyle,
-      sidebarStyle: prefs.sidebarStyle,
-      motion: prefs.motion,
-      layout: prefs.layout,
-    },
-    createdAt: now,
-    updatedAt: now,
-  };
-  await db.customizationProfiles.add(profile);
-  await updatePreferences({ activeProfileId: profile.id });
-  return profile;
-}
-
-export async function deleteProfile(profileId: string): Promise<void> {
-  const profile = await db.customizationProfiles.get(profileId);
-  if (!profile) return;
-  if (profile.isBuiltIn) throw new Error("Built-in profiles cannot be deleted.");
-  await db.customizationProfiles.delete(profileId);
-  const prefs = await getPreferences();
-  if (prefs.activeProfileId === profileId) {
-    await updatePreferences({ activeProfileId: null });
-  }
 }
 
 export async function updateWorkspaceAppearance(
