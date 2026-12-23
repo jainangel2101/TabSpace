@@ -5,9 +5,11 @@ import type {
   LegacySavedSessionV1,
   LegacySavedTabV1,
   LegacyWorkspaceV1,
+  Note,
   SavedSession,
   SavedTab,
   TabCollection,
+  Task,
   Workspace,
   WorkspaceActivity,
   WorkspaceTemplate,
@@ -32,6 +34,8 @@ export class TabSpaceDatabase extends Dexie {
   customizationProfiles!: Table<CustomizationProfile, string>;
   preferences!: Table<AppPreferences, string>;
   activity!: Table<WorkspaceActivity, string>;
+  tasks!: Table<Task, string>;
+  notes!: Table<Note, string>;
 
   constructor(name = "tabspace-local") {
     super(name);
@@ -85,6 +89,12 @@ export class TabSpaceDatabase extends Dexie {
             Object.assign(record, upgradeV1Session(record));
           });
       });
+
+    // v3 only adds tables. Everything from v2 is carried over untouched.
+    this.version(3).stores({
+      tasks: "id, workspaceId",
+      notes: "id, workspaceId",
+    });
   }
 }
 

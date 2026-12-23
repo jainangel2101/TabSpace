@@ -221,14 +221,37 @@ export interface DuplicateGroup {
   tabIds: string[];
 }
 
+export interface Task {
+  id: string;
+  workspaceId: string;
+  title: string;
+  /** Calendar day as YYYY-MM-DD, or null. */
+  due: string | null;
+  important: boolean;
+  url?: string;
+  doneAt: number | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface Note {
+  id: string;
+  workspaceId: string;
+  body: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface TabSpaceBackupEnvelope {
   format: "tabspace-backup";
-  schemaVersion: 2;
+  schemaVersion: 3;
   exportedAt: number;
   workspaces: Workspace[];
   collections: TabCollection[];
   tabs: SavedTab[];
   sessions: SavedSession[];
+  tasks: Task[];
+  notes: Note[];
   templates: WorkspaceTemplate[];
   customizationProfiles: CustomizationProfile[];
   preferences: AppPreferences | null;

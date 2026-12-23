@@ -372,6 +372,18 @@ export function normalizeUrl(url: string): string {
   }
 }
 
+/**
+ * Identity used when deciding whether a link is already kept. Unlike
+ * normalizeUrl it respects the hash, because many apps route with it.
+ */
+export function savedUrlKey(url: string): string {
+  try {
+    return normalizeUrl(url) + new URL(url).hash;
+  } catch {
+    return normalizeUrl(url);
+  }
+}
+
 export function isValidHexColor(value: string): boolean {
   return /^#[0-9a-fA-F]{6}$/.test(value.trim());
 }
