@@ -1,210 +1,172 @@
-<div align="center">
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="./docs/assets/spaces-still.svg" />
+  <img src="./docs/assets/spaces.svg" alt="TabSpace: three spaces take turns coming to the front, each with its own browser windows" width="100%" />
+</picture>
 
-<a href="https://github.com/jainangel2101/TabSpace">
-  <img src="./docs/assets/hero-banner.svg" alt="TabSpace — Your browser. Your spaces. Your workflow." width="100%" />
-</a>
+# TabSpace
 
-<br />
-<br />
+**Your browser. Your spaces. Your workflow.**
 
-[![Milestone 1](https://img.shields.io/badge/Milestone_1-Complete-5fc497?style=flat-square&labelColor=0d111a)](./docs/IMPLEMENTATION_ROADMAP.md)
-[![Dexie v2](https://img.shields.io/badge/IndexedDB-Dexie_v2-8b9cf6?style=flat-square&labelColor=0d111a)](./docs/DATA_MODEL.md)
-[![Browsers](https://img.shields.io/badge/Browsers-Chrome_%7C_Edge_%7C_Firefox-a78bfa?style=flat-square&labelColor=0d111a)](./docs/ARCHITECTURE.md)
-[![Stack](https://img.shields.io/badge/WXT_%2B_React_%2B_TS-58b4e8?style=flat-square&labelColor=0d111a)](./package.json)
-[![Tests](https://img.shields.io/badge/Vitest-12_Passing-5fc497?style=flat-square&labelColor=0d111a)](./src/__tests__/foundation.test.ts)
+TabSpace is a browser extension that gives every part of your life its own windows, links, tasks, notes and history. Switch to Thesis and its windows come forward while the others are minimised. Nothing is closed, and there is no account, no server and no tracking.
 
-</div>
+[What it does](#what-it-does) | [Get started](#get-started) | [Privacy](#privacy-and-permissions) | [How it is built](#how-it-is-built)
 
-<br />
+> **Latest update, 28 December 2026**
+>
+> - Every space now has tasks and notes, and Today collects what is due.
+> - Search covers tabs, links, notes, tasks, spaces and history.
+> - The page takes on the colour of the space you are in.
 
-A local-first, cross-browser workspace and tab manager for Chrome, Edge, and Firefox.
+## What it does
 
-TabSpace lets you split browsing contexts into separate workspaces, save and restore tab sessions, keep snapshots over time, and customize how each workspace looks and behaves. All data lives locally in IndexedDB—no account, no backend, and no telemetry.
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="./docs/assets/features-still.svg" />
+  <img src="./docs/assets/features.svg" alt="The features so far as a board of tiles, with the newest ones raised" width="100%" />
+</picture>
 
-<br />
+### Organise
 
-<div align="center">
-  <img src="./docs/assets/workspace-flow.svg" alt="TabSpace workflow: capture live tabs, organize into spaces, personalize in Customization Studio, persist locally in IndexedDB v2" width="100%" />
-</div>
-
----
-
-## Why TabSpace
-
-Most tab managers flatten URLs into a list. TabSpace keeps each project or role as its own workspace with saved tabs, folders, snapshots, and custom appearance.
-
-| Ordinary tab manager | TabSpace |
+| Feature | What you can do |
 | --- | --- |
-| Saves loose URLs | Saves complete workspaces |
-| Flat link lists | Folders, templates, and snapshot history |
-| One fixed theme | Per-workspace themes, layouts, and widgets |
-| Browser-specific | Built for Chrome, Edge, and Firefox via WXT |
-| Cloud account required | Local-first in IndexedDB (sync optional later) |
+| **Spaces** | Each has its own browser windows, colour, look and behaviour. After a restart, windows are matched back to their space. |
+| **Shelf** | Keep links in folders. Keeping never replaces what is there and skips links you already have. Drag tabs onto a folder or another space. |
 
----
+### Remember
 
-## What's built (Milestone 1)
-
-### Workspaces
-- Create, rename, edit, duplicate, pin, star, archive, restore, and delete workspaces
-- Drag-and-drop workspace ordering persisted in IndexedDB
-- 7 built-in templates (Software Development, University Semester, Research Project, Job Applications, Content Creation, Business Operations, Travel Planning), plus saving any workspace as a custom template
-- Collections/folders inside each workspace with filtering and tab assignment
-- Duplicate URL detection (ignores `www.`, trailing slashes, and `#hash` fragments)
-- Per-workspace activity timeline and full JSON backup export
-
-### Sessions
-- Separate models for live browser tabs, saved resources, and historical session snapshots
-- Snapshot history with pinned-tab metadata and domain summaries
-- Non-destructive snapshot restore (reopens older sessions without overwriting current saved tabs)
-- Batched tab restoration behind `src/services/browser.ts`
-
-### Customization Studio
-- Global defaults and per-workspace theme overrides (with one-click reset to global)
-- Dark, light, and system theme modes
-- Accent presets and custom hex colour picker
-- Solid background, gradient presets, or local wallpaper upload (PNG/JPG/WebP/GIF, max 2 MB) with dim and blur sliders
-- Four layouts: classic sidebar, top navigation, card grid, and compact
-- Font selection, UI radius (`minimal`, `rounded`, `sharp`), density (`compact`, `comfortable`, `spacious`), glass/solid surfaces, sidebar style, and motion controls
-- Configurable dashboard widgets (toggle, reorder, resize)
-- Built-in profiles (`Midnight`, `Focus`, `Studio`, `Professional`) plus custom saved profiles
-- Per-workspace behavior settings (layout override, start page, autosave interval, inactive threshold, startup behavior, default launchpad URLs)
-
----
-
-## Architecture
-
-```mermaid
-flowchart TD
-  UI["UI Layer · Popup · Side Panel · Dashboard · Studio"]
-  State["Zustand Stores · Workspace · Customization"]
-  Core["Services · Workspaces · Sessions · Customization · Templates"]
-  Adapter["Browser Adapter · src/services/browser.ts"]
-  Data["IndexedDB · Dexie v2 (v1 -> v2 migration)"]
-
-  UI --> State
-  State --> Core
-  Core --> Adapter
-  Core --> Data
-```
-
-Browser-specific APIs stay inside `src/services/browser.ts` rather than inside React components. Side panel pages currently run as extension pages until native `sidePanel` / `sidebar_action` wiring is tested across all three browsers.
-
-<details>
-<summary><strong>Project structure</strong></summary>
-
-```text
-TabSpace/
-├── docs/
-│   ├── assets/                  # README SVG graphics
-│   ├── PRD.md
-│   ├── ARCHITECTURE.md
-│   ├── DATA_MODEL.md
-│   ├── FEATURE_SPECIFICATIONS.md
-│   ├── UI_UX_SPEC.md
-│   ├── IMPLEMENTATION_ROADMAP.md
-│   └── DECISIONS.md
-├── entrypoints/
-│   ├── background.ts
-│   ├── popup/
-│   ├── sidepanel/
-│   └── dashboard/
-├── src/
-│   ├── types/                   # Domain, customization, template & legacy v1 types
-│   ├── database/                # Dexie v2 schema, v1->v2 migration, defaults & seeds
-│   ├── services/                # browser.ts, workspaces.ts, customization.ts
-│   ├── stores/                  # useWorkspaceStore, useCustomizationStore
-│   ├── components/              # WorkspaceApp, Studio, Widgets, Directory, Modal, Icons
-│   ├── styles/                  # CSS variable token system + Tailwind v4
-│   └── __tests__/               # Vitest unit tests
-├── wxt.config.ts
-├── tsconfig.json
-└── package.json
-```
-
-</details>
-
-<details>
-<summary><strong>IndexedDB tables (Dexie v2)</strong></summary>
-
-| Table | Purpose |
+| Feature | What you can do |
 | --- | --- |
-| `workspaces` | Metadata, order, pin/star/archive/privacy flags, appearance overrides, behavior |
-| `collections` | Folders inside workspaces |
-| `tabs` | Saved resources with domain, tags, pin/favorite flags, notes, status |
-| `sessions` | Immutable session snapshots |
-| `templates` | Built-in and custom workspace templates |
-| `customizationProfiles` | Built-in and user-saved theme profiles |
-| `preferences` | Global theme, layout, widgets, and focus goal |
-| `activity` | Per-workspace event timeline |
+| **Timeline** | Open spaces are recorded automatically, every 2 minutes by default and only when something changed. Drag back to see a space as it was, and reopen just the tabs you have closed since. |
+| **Backups** | Export everything to a file. Importing shows what would be added first and never changes what you have. |
 
-</details>
+### Plan
 
----
+| Feature | What you can do |
+| --- | --- |
+| **Tasks** | Type `finish essay by friday !` to set the day and importance, or drop a tab on the list to come back to it. Today collects what is due. |
+| **Notes** | Every space has its own, saved as you type. |
 
-## Getting started
+### Find and tidy
 
-Requires Node.js 20.11+ and npm.
+| Feature | What you can do |
+| --- | --- |
+| **Search** | Open tabs, kept links, notes, tasks, spaces, history and commands in one place. |
+
+### Make it yours
+
+| Feature | What you can do |
+| --- | --- |
+| **Customise** | Colour, light or dark, backdrop or picture, lettering, corners, spacing, layout and motion, for one space or all of them. |
+
+### Go back in time
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="./docs/assets/timeline-still.svg" />
+  <img src="./docs/assets/timeline.svg" alt="Dragging back along the timeline of a space, from now to last week and back" width="100%" />
+</picture>
+
+Drag along the bottom of the page and the space turns into what it was. Colours fade while you look at the past, so you always know which one you are in. The newest 60 automatic snapshots per space are kept. Ones you take or name yourself are not removed.
+
+### Shortcuts
+
+| Keys | What they do |
+| --- | --- |
+| `Alt+Shift+K` | Search everything, from any page |
+| `Alt+Shift+S` | Keep the current page |
+| `Alt+Shift+D` | Open TabSpace |
+| `Ctrl/Cmd+K` | Search, inside TabSpace |
+
+Change the first three in your browser's extension shortcut settings.
+
+## Get started
+
+TabSpace isn't in the browser stores yet, so you build it yourself. You need Node.js 20.11 or later, and Chrome or Edge, or Firefox 128 or later.
 
 ```bash
 git clone https://github.com/jainangel2101/TabSpace.git
 cd TabSpace
 npm install
-npm run dev            # Chrome / Edge
-npm run dev:firefox    # Firefox
+npm run build
 ```
 
-### Scripts
+1. Open `chrome://extensions` or `edge://extensions` and turn on Developer mode.
+2. Choose **Load unpacked** and pick `.output/chrome-mv3`.
+3. Press `Alt+Shift+D`.
+
+For Firefox, run `npm run build:firefox` and load `.output/firefox-mv2/manifest.json` from `about:debugging`. The Firefox build compiles but hasn't been tried by hand yet.
+
+<details>
+<summary>Commands for working on it</summary>
 
 ```bash
-npm run typecheck      # tsc --noEmit
-npm test               # vitest run
-npm run build          # Production Chromium build -> .output/chrome-mv3
-npm run build:firefox  # Production Firefox build  -> .output/firefox-mv2
-npm run zip            # Archive Chromium bundle
-npm run zip:firefox    # Archive Firefox bundle
+npm run dev              # Chrome or Edge, reloads as you edit
+npm run dev:firefox      # Firefox
+npm run typecheck        # Check types
+npm test                 # Unit tests
+npm run build            # Chrome and Edge, in .output/chrome-mv3
+npm run build:firefox    # Firefox, in .output/firefox-mv2
+npm run zip              # Package for Chrome and Edge
+npm run zip:firefox      # Package for Firefox
 ```
 
-Load `.output/chrome-mv3` in `chrome://extensions` or `edge://extensions` (Developer mode), or load `.output/firefox-mv2` via `about:debugging`.
+</details>
 
-### Permissions
+## Privacy and permissions
 
-- `tabs` — query active window tabs and reopen saved URLs
-- `storage` — reserved for lightweight extension flags (workspace data stays in IndexedDB)
+Everything is stored in your browser. Private spaces take no automatic snapshots and stay out of search. Incognito windows are never read.
 
----
+| Permission | When it is asked for | Why |
+| --- | --- | --- |
+| `tabs` | Always | Read the titles and addresses of open tabs, and reopen them |
+| `storage` | Always | Remember which window belongs to which space |
+| `alarms` | Always | Take automatic snapshots |
+| `notifications` | If you turn on reminders | Remind you |
 
-## Roadmap
+TabSpace makes no requests of its own.
 
-1. **Foundation & Customization Core** (done) — Dexie v2 + v1 migration, browser adapter, workspace engine, Customization Studio
-2. **Templates & Layout Polish** — expanded template editor, cover presets, keyboard navigation
-3. **Productivity Suite** — notes, tasks, reading list, command palette (`Ctrl+Shift+K`), import/export
-4. **Rules & Assistance** — domain/title rules, cleanup suggestions, optional AI summaries
-5. **Sync & Sharing** (optional) — accounts, encrypted sync, offline queue, shared templates
-6. **Ecosystem** — integrations and plugin support
+## How it is built
 
----
+```mermaid
+flowchart LR
+  page["Page and popup<br/>React"] -- "window commands" --> background["Background<br/>one change at a time"]
+  background --> windows["Your browser windows"]
+  windows -- "tab events" --> background
+  background -- "snapshots" --> data[("IndexedDB<br/>on your device")]
+  page <-- "live data" --> data
+```
 
-## Docs
+WXT, React 18, TypeScript, Dexie, Zod and plain CSS variables. The background is the only place that changes windows, and every change goes through one queue there.
 
-- [PRD](./docs/PRD.md) — scope, target users, competitor notes, and feature modules
-- [Architecture](./docs/ARCHITECTURE.md) — layers, cross-browser notes, and customization pipeline
-- [Data Model](./docs/DATA_MODEL.md) — entity separation, Dexie v1 → v2 schema, and backup format
-- [Feature Specs](./docs/FEATURE_SPECIFICATIONS.md) — behavior and acceptance criteria
-- [UI/UX Spec](./docs/UI_UX_SPEC.md) — design tokens, layouts, widgets, and shortcuts
-- [Roadmap](./docs/IMPLEMENTATION_ROADMAP.md) — phased plan and browser verification matrix
-- [Decisions](./docs/DECISIONS.md) — ADRs 001–008
+<details>
+<summary>Where things are</summary>
+
+```text
+entrypoints/background.ts     Every window change and snapshot, one at a time
+src/services/browser.ts       Tab and window calls
+src/services/spaces.ts        Which windows belong to which space, and switching
+src/services/sessions.ts      Snapshots, retention and comparison
+src/services/workspaces.ts    Spaces, folders, kept links, templates
+src/services/planner.ts       Tasks and notes
+src/services/backup.ts        Checked import
+src/services/search.ts        Ranking
+src/hooks/live.ts             Live database and tab state for React
+src/components/               Interface
+src/database/                 Tables, versions and defaults
+```
+
+</details>
+
+## Documents
+
+- [Architecture](./docs/ARCHITECTURE.md): how the parts fit together
+- [Data model](./docs/DATA_MODEL.md): what is stored, and the backup format
+- [Decisions](./docs/DECISIONS.md): why it is built this way
+- [Roadmap](./docs/IMPLEMENTATION_ROADMAP.md): what comes next
+- [Original plan](./docs/PRD.md): the full idea
 
 ## Contributing
 
-1. Branch from `main`.
-2. Keep WebExtension API calls inside `src/services/browser.ts`.
-3. Run `npm run typecheck`, `npm test`, `npm run build`, and `npm run build:firefox` before opening a PR.
+Keep browser calls inside `src/services/browser.ts`. Run `npm run typecheck`, `npm test`, `npm run build` and `npm run build:firefox` before opening a pull request.
 
 ## License
 
-Not yet specified.
-
-<br />
-
-<img src="./docs/assets/footer-wave.svg" alt="" width="100%" />
+Not chosen yet, so all rights are reserved for now.
