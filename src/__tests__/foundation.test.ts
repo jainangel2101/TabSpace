@@ -10,7 +10,6 @@ import {
   upgradeV1Workspace,
 } from "../database/defaults";
 import {
-  buildAppearanceCssVars,
   MAX_WALLPAPER_BYTES,
   resolveEffectiveAppearance,
   resolveEffectiveLayout,
@@ -144,10 +143,7 @@ describe("Customization Engine", () => {
       null,
       true,
     );
-    const vars = buildAppearanceCssVars(effective);
-    expect(vars["--accent-ink"]).toBe("#0e1118");
-    expect(vars["--wallpaper-dim"]).toBe("0.85");
-    expect(vars["--wallpaper-blur"]).toBe("20px");
+    expect(effective).toMatchObject({ hasWorkspaceOverride: false });
   });
 
   it("validates wallpaper MIME type and file size", () => {

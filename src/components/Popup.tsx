@@ -1,21 +1,71 @@
-import { Layers3, LayoutDashboard, PanelRight, Sparkles } from "lucide-react";
-import { openDashboard, openSidePanelPage } from "../services/browser";
+import { Bookmark, LayoutDashboard, PanelRight } from "lucide-react";
+import { useEffect, useState } from "react";
+import { db, ensureDatabaseSeeded } from "../database/db";
+import { useLive, useLook, useSpaceState } from "../hooks/live";
+import { openDashboard } from "../services/browser";
+import { addTask, parseTask } from "../services/planner";
+import { send } from "../services/spaces";
+import { sortWorkspaces } from "../services/workspaces";
+import type { Workspace } from "../types";
+import { TaskField } from "./Planner";
+import { WorkspaceIcon } from "./WorkspaceIcon";
+
+interface Panels {
+  sidePanel?: { open(options: { windowId: number }): Promise<void> };
+  sidebarAction?: { open(): Promise<void> };
+}
 
 export function Popup() {
+  const [windowId, setWindowId] = useState<number>();
+  const [target, setTarget] = useState("");
+  const [message, setMessage] = useState("");
+  const state = useSpaceState();
+  const spaces = useLive(() => db.workspaces.toArray().then((rows) => sortWorkspaces(rows).filter((row) => !row.isArchived)), [], [] as Workspace[]);
+  useEffect(() => {
+    void ensureDatabaseSeeded();
+    void browser.windows.getCurrent().then((win) => setWindowId(win.id));
+  }, []);
+  const here = spaces.find((space) => space.id === state.windows[windowId ?? -1]) ?? spaces.find((space) => space.id === state.current) ?? spaces[0] ?? null;
+  useLook(here);
+
+  const report = (error: unknown) => setMessage(error instanceof Error ? error.message : "That didn't work. Try again.");
+  const keep = () => send<{ added: number; space: string }>({ type: "quick-capture", windowId, spaceId: target || here?.id })
+    .then(({ added, space }) => setMessage(added ? `Kept in ${space}` : `Already on the shelf in ${space}`))
+    .catch(report);
+
+  function openPanel() {
+    const { sidePanel, sidebarAction } = browser as unknown as Panels;
+    // Must run directly from the click or the browser refuses.
+    const opening = sidePanel && windowId !== undefined ? sidePanel.open({ windowId }) : sidebarAction?.open();
+    if (opening) opening.then(() => window.close(), report);
+    else setMessage("This browser has no side panel.");
+  }
+
   return (
-    <main className="popup-shell">
-      <div className="brand-lockup">
-        <div className="brand-mark"><Layers3 size={19} /></div>
-        <div><strong>TabSpace</strong><span>Your browser, organised.</span></div>
+    <main className="popup">
+      <div className="popup-keep">
+        <button type="button" className="button primary" disabled={!here} onClick={() => void keep()}><Bookmark size={16} /> Keep this page</button>
+        <select aria-label="Keep it in" value={target || here?.id || ""} onChange={(event) => setTarget(event.target.value)}>
+          {spaces.map((space) => <option key={space.id} value={space.id}>{space.name}</option>)}
+        </select>
+        {here && <TaskField onAdd={(text) => {
+          const chosen = spaces.find((space) => space.id === target) ?? here;
+          addTask(chosen.id, parseTask(text)).then(() => setMessage(`Task added to ${chosen.name}`), report);
+        }} />}
       </div>
-      <div className="popup-note"><Sparkles size={15} /> Pick up where you left off.</div>
-      <button className="primary-button" onClick={() => void openDashboard()}>
-        <LayoutDashboard size={17} /> Open dashboard
-      </button>
-      <button className="secondary-button" onClick={() => void openSidePanelPage()}>
-        <PanelRight size={17} /> Open workspace panel
-      </button>
-      <p className="popup-footnote">Your workspaces stay on this device.</p>
+      <p className="popup-message" role="status">{message}</p>
+      <h2>Switch to</h2>
+      <div className="popup-spaces">
+        {spaces.map((space) => (
+          <button key={space.id} type="button" className="dock-tab" style={{ "--own": space.color } as React.CSSProperties} aria-current={space.id === here?.id ? "true" : undefined} onClick={() => void send({ type: "enter", spaceId: space.id }).then(() => window.close(), report)}>
+            <WorkspaceIcon name={space.icon} size={16} /><span className="dock-name">{space.name}</span>
+          </button>
+        ))}
+      </div>
+      <div className="popup-foot">
+        <button type="button" className="button" onClick={() => void openDashboard().then(() => window.close())}><LayoutDashboard size={15} /> Open TabSpace</button>
+        <button type="button" className="icon-button" aria-label="Open side panel" title="Open side panel" onClick={openPanel}><PanelRight size={17} /></button>
+      </div>
     </main>
   );
 }
