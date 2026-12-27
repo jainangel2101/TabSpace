@@ -1,8 +1,10 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
-import { WorkspaceApp } from "../../src/components/WorkspaceApp";
+import "@fontsource-variable/bricolage-grotesque/wdth.css";
+import "@fontsource-variable/hanken-grotesk";
+import { App } from "../../src/components/App";
 import "../../src/styles/global.css";
 
 createRoot(document.getElementById("root")!).render(
-  <React.StrictMode><WorkspaceApp mode="sidepanel" /></React.StrictMode>,
+  <React.StrictMode><App narrow /></React.StrictMode>,
 );
