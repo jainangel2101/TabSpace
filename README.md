@@ -9,10 +9,11 @@
 
 TabSpace is a browser extension that gives every part of your life its own windows, links, tasks, notes and history. Switch to Thesis and its windows come forward while the others are minimised. Nothing is closed, and there is no account, no server and no tracking.
 
-[What it does](#what-it-does) | [Get started](#get-started) | [Privacy](#privacy-and-permissions) | [How it is built](#how-it-is-built)
+[Download](#download) | [What it does](#what-it-does) | [Get started](#get-started) | [Privacy](#privacy-and-permissions) | [How it is built](#how-it-is-built)
 
 > **Latest update, 28 December 2026**
 >
+> - Version 1.0.0 is ready to [download](https://github.com/jainangel2101/TabSpace/releases/download/v1.0.0/tabspace-1.0.0-chrome-edge.zip) for Chrome and Edge, with nothing to build.
 > - Every space now has tasks and notes, and Today collects what is due.
 > - Search covers tabs, links, notes, tasks, spaces and history.
 > - The page takes on the colour of the space you are in.
@@ -79,7 +80,28 @@ Change the first three in your browser's extension shortcut settings.
 
 ## Get started
 
-TabSpace isn't in the browser stores yet, so you build it yourself. You need Node.js 20.11 or later, and Chrome or Edge, or Firefox 128 or later.
+### Download
+
+<a href="https://github.com/jainangel2101/TabSpace/releases/download/v1.0.0/tabspace-1.0.0-chrome-edge.zip">
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="./docs/assets/download-still.svg" />
+  <img src="./docs/assets/download.svg" alt="Download TabSpace 1.0.0 for Chrome and Edge" width="420" />
+</picture>
+</a>
+
+For Chrome or Edge 123 or later. Extract the file to a folder you will keep, then:
+
+1. Open `chrome://extensions` or `edge://extensions` and turn on Developer mode.
+2. Choose **Load unpacked** and pick the folder with `manifest.json` in it.
+3. Press `Alt+Shift+D`.
+
+To update, extract the newer version and choose **Load unpacked** again. Your spaces stay. Don't press Remove first, because that deletes what TabSpace has saved. [All versions and notes](https://github.com/jainangel2101/TabSpace/releases)
+
+The download has every feature of version 1.0.0. The code and the list above are still catching up, with more added each day.
+
+### Build it yourself
+
+You need Node.js 20.11 or later, and Chrome or Edge, or Firefox 128 or later.
 
 ```bash
 git clone https://github.com/jainangel2101/TabSpace.git

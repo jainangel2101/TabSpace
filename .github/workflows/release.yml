@@ -1,0 +1,25 @@
+name: Release
+
+# Publishes a file from downloads/ as a release, once per version.
+on:
+  push:
+    branches: [main]
+    paths: ["downloads/**"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for file in downloads/tabspace-*-chrome-edge.zip; do
+            version=$(basename "$file" | cut -d- -f2)
+            if gh release view "v$version" > /dev/null 2>&1; then continue; fi
+            gh release create "v$version" "$file" --target "$GITHUB_SHA" --title "TabSpace $version" --notes-file "downloads/$version.md"
+          done
