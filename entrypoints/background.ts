@@ -1,12 +1,14 @@
 import { db, ensureDatabaseSeeded } from "../src/database/db";
 import { openDashboard } from "../src/services/browser";
 import {
-  adoptNewWindow, autoSnapshot, forgetWindow, reconnectIfNeeded, reconnectWindows, prepareCommand, type SpaceCommand,
+  adoptNewWindow, autoSnapshot, forgetWindow, reconnectIfNeeded, reconnectWindows, prepareCommand, routeTab, type SpaceCommand,
 } from "../src/services/spaces";
+import { dueReminder } from "../src/services/planner";
 import { idleDays } from "../src/services/workspaces";
 
 const TICK = "tabspace-tick";
 const DAY = 86_400_000;
+const DUE = "tabspace-due";
 
 export default defineBackground(() => {
   // One job at a time, so window ownership is never written from two places.
@@ -38,10 +40,31 @@ export default defineBackground(() => {
   });
   browser.windows.onRemoved.addListener((id) => background(() => forgetWindow(id)));
 
+  browser.tabs.onUpdated.addListener((id, change, tab) => {
+    const { url } = change;
+    if (!url || tab.incognito || tab.windowId === undefined) return;
+    background(async () => { if (await routeTab({ id, windowId: tab.windowId!, url })) flash("↷"); });
+  });
+
+  // Notifications only exist here once they have been allowed.
+  let listening = false;
+  const listenForClicks = () => {
+    if (listening || !browser.notifications) return;
+    listening = true;
+    browser.notifications.onClicked.addListener((id) => {
+      if (id !== DUE) return;
+      void browser.notifications.clear(id);
+      void openDashboard("#today");
+    });
+  };
+  listenForClicks();
+  browser.permissions.onAdded.addListener(listenForClicks);
+
   browser.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name !== TICK) return;
     background(() => autoSnapshot());
     background(remindAboutIdleLinks);
+    background(remindAboutTasks);
   });
 
   browser.commands.onCommand.addListener((command, tab?: { windowId?: number }) => {
@@ -66,6 +89,20 @@ function flash(text: string) {
   const action = browser.action ?? browser.browserAction;
   void action.setBadgeText({ text });
   setTimeout(() => void action.setBadgeText({ text: "" }), 1_800);
+}
+
+async function remindAboutTasks() {
+  const saved = (await browser.storage.local.get(["taskReminders", "lastTaskReminder"])) as { taskReminders?: boolean; lastTaskReminder?: string };
+  if (!saved.taskReminders || !(await browser.permissions.contains({ permissions: ["notifications"] }))) return;
+  const reminder = dueReminder(await db.tasks.toArray(), await db.workspaces.toArray(), saved.lastTaskReminder);
+  if (!reminder) return;
+  await browser.storage.local.set({ lastTaskReminder: reminder.day });
+  await browser.notifications.create(DUE, {
+    type: "basic",
+    iconUrl: browser.runtime.getURL("/icon/128.png" as "/dashboard.html"),
+    title: reminder.title,
+    message: reminder.message,
+  });
 }
 
 async function remindAboutIdleLinks() {

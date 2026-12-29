@@ -376,7 +376,7 @@ export async function touchWorkspaceAccess(id: string): Promise<void> {
 export async function deleteWorkspace(id: string): Promise<void> {
   await db.transaction(
     "rw",
-    [db.workspaces, db.collections, db.tabs, db.sessions, db.activity, db.tasks, db.notes],
+    [db.workspaces, db.collections, db.tabs, db.sessions, db.activity, db.tasks, db.notes, db.rules],
     async () => {
       // Re-parent child sub-workspaces instead of silently destroying them.
       await db.workspaces.where("parentId").equals(id).modify({ parentId: null });
@@ -387,6 +387,7 @@ export async function deleteWorkspace(id: string): Promise<void> {
       await db.activity.where("workspaceId").equals(id).delete();
       await db.tasks.where("workspaceId").equals(id).delete();
       await db.notes.where("workspaceId").equals(id).delete();
+      await db.rules.where("workspaceId").equals(id).delete();
     },
   );
 }
@@ -425,7 +426,8 @@ export async function createCollection(
 }
 
 export async function deleteCollection(collectionId: string): Promise<void> {
-  await db.transaction("rw", db.collections, db.tabs, async () => {
+  await db.transaction("rw", db.collections, db.tabs, db.rules, async () => {
+    await db.rules.filter((rule) => rule.collectionId === collectionId).modify({ collectionId: null });
     await db.tabs.where("collectionId").equals(collectionId).modify({ collectionId: null });
     await db.collections.delete(collectionId);
   });
@@ -444,12 +446,11 @@ export interface IncomingLink {
   pinned?: boolean;
 }
 
-/** Adds links to a space's shelf. Never removes or rewrites what is already there. */
-export async function saveTabs(
+/** Adds links to a space's shelf and returns the new ids. Never removes or rewrites what is there. */
+export async function saveLinks(
   workspaceId: string,
-  incoming: IncomingLink[],
-  collectionId: string | null = null,
-): Promise<{ added: number; skipped: number }> {
+  groups: Array<{ collectionId: string | null; links: IncomingLink[] }>,
+): Promise<string[]> {
   return db.transaction("rw", db.tabs, db.workspaces, db.activity, async () => {
     if (!(await db.workspaces.get(workspaceId))) throw new Error("That space no longer exists.");
     const existing = await getWorkspaceTabs(workspaceId);
@@ -457,34 +458,60 @@ export async function saveTabs(
     let position = existing.reduce((max, tab) => Math.max(max, tab.position), -1) + 1;
     const now = Date.now();
     const fresh: SavedTab[] = [];
-    for (const link of incoming) {
-      const key = savedUrlKey(link.url);
-      if (!isSupportedUrl(link.url) || seen.has(key)) continue;
-      seen.add(key);
-      fresh.push({
-        id: crypto.randomUUID(),
-        workspaceId,
-        collectionId,
-        title: link.title.trim() || link.url,
-        url: link.url,
-        domain: extractDomain(link.url),
-        favicon: link.favicon,
-        position: position++,
-        tags: [],
-        isFavorite: false,
-        isPinned: Boolean(link.pinned),
-        status: "active",
-        createdAt: now,
-        updatedAt: now,
-      });
+    for (const { collectionId, links } of groups) {
+      for (const link of links) {
+        const key = savedUrlKey(link.url);
+        if (!isSupportedUrl(link.url) || seen.has(key)) continue;
+        seen.add(key);
+        fresh.push({
+          id: crypto.randomUUID(),
+          workspaceId,
+          collectionId,
+          title: link.title.trim() || link.url,
+          url: link.url,
+          domain: extractDomain(link.url),
+          favicon: link.favicon,
+          position: position++,
+          tags: [],
+          isFavorite: false,
+          isPinned: Boolean(link.pinned),
+          status: "active",
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
     }
     if (fresh.length) {
       await db.tabs.bulkAdd(fresh);
       await db.workspaces.update(workspaceId, { updatedAt: now });
       await logActivity(workspaceId, "tabs-saved", `Kept ${fresh.length} link${fresh.length === 1 ? "" : "s"}`, now);
     }
-    return { added: fresh.length, skipped: incoming.length - fresh.length };
+    return fresh.map((tab) => tab.id);
   });
+}
+
+export async function saveTabs(
+  workspaceId: string,
+  incoming: IncomingLink[],
+  collectionId: string | null = null,
+): Promise<{ added: number; skipped: number }> {
+  const { length: added } = await saveLinks(workspaceId, [{ collectionId, links: incoming }]);
+  return { added, skipped: incoming.length - added };
+}
+
+/** Sets a page aside to read, keeping it first if it isn't on the shelf yet. */
+export async function readLater(workspaceId: string, link: IncomingLink, collectionId: string | null = null): Promise<void> {
+  await db.transaction("rw", db.tabs, db.workspaces, db.activity, async () => {
+    await saveTabs(workspaceId, [link], collectionId);
+    const key = savedUrlKey(link.url);
+    const saved = (await getWorkspaceTabs(workspaceId)).find((tab) => savedUrlKey(tab.url) === key);
+    if (!saved) throw new Error("This page can't be kept. TabSpace only keeps web pages and local files.");
+    await db.tabs.update(saved.id, { queuedAt: saved.queuedAt ?? Date.now() });
+  });
+}
+
+export async function setQueued(id: string, queued: boolean): Promise<void> {
+  await db.tabs.update(id, { queuedAt: queued ? Date.now() : undefined });
 }
 
 export async function markTabOpened(id: string): Promise<void> {
@@ -592,6 +619,7 @@ export async function exportWorkspaceBackup(): Promise<TabSpaceBackupEnvelope> {
     activity,
     tasks,
     notes,
+    rules,
   ] = await Promise.all([
     db.workspaces.toArray(),
     db.collections.toArray(),
@@ -603,11 +631,12 @@ export async function exportWorkspaceBackup(): Promise<TabSpaceBackupEnvelope> {
     db.activity.toArray(),
     db.tasks.toArray(),
     db.notes.toArray(),
+    db.rules.toArray(),
   ]);
 
   return {
     format: "tabspace-backup",
-    schemaVersion: 3,
+    schemaVersion: 4,
     exportedAt: Date.now(),
     workspaces,
     collections,
@@ -615,6 +644,7 @@ export async function exportWorkspaceBackup(): Promise<TabSpaceBackupEnvelope> {
     sessions,
     tasks,
     notes,
+    rules,
     templates,
     customizationProfiles,
     preferences: preferences ?? null,

@@ -45,6 +45,28 @@ export async function getOpenWindows(): Promise<OpenWindow[]> {
     }));
 }
 
+/** Tabs TabSpace has just placed itself, so site rules leave them where they were put. */
+const placed = new Map<number, number>();
+export const wasJustPlaced = (id: number) => Date.now() - (placed.get(id) ?? 0) < 30_000;
+
+/** Moves a tab to another window, unless it's the last one and its window would close. */
+export async function moveTab(id: number, from: number, to: number): Promise<boolean> {
+  if ((await browser.tabs.query({ windowId: from })).length < 2) return false;
+  await browser.tabs.move(id, { windowId: to, index: -1 });
+  return true;
+}
+
+/** Closes tabs but never a window's last one. Returns those that did close. */
+export async function closeTabs(tabs: OpenTab[]): Promise<OpenTab[]> {
+  const closed: OpenTab[] = [];
+  for (const tab of tabs) {
+    if ((await browser.tabs.query({ windowId: tab.windowId })).length < 2) continue;
+    await browser.tabs.remove(tab.id);
+    closed.push(tab);
+  }
+  return closed;
+}
+
 type Openable = { url: string; pinned?: boolean };
 
 /** Opens tabs in order. One page the browser refuses does not stop the rest. */
@@ -53,7 +75,8 @@ export async function openTabsIn(windowId: number, tabs: Openable[]): Promise<nu
   for (const tab of tabs) {
     if (!isSupportedUrl(tab.url)) continue;
     try {
-      await browser.tabs.create({ windowId, url: tab.url, active: false, pinned: Boolean(tab.pinned) });
+      const made = await browser.tabs.create({ windowId, url: tab.url, active: false, pinned: Boolean(tab.pinned) });
+      if (made?.id !== undefined) placed.set(made.id, Date.now());
       opened += 1;
     } catch (error) {
       console.warn("TabSpace could not reopen", tab.url, error);

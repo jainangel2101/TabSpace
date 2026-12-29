@@ -8,11 +8,12 @@
 import { db } from "../database/db";
 import type { SavedSession, Workspace } from "../types";
 import {
-  getOpenWindows, isSupportedUrl, minimizeWindow, openTabsIn, openWindow, showWindow,
+  getOpenWindows, isSupportedUrl, minimizeWindow, moveTab, openTabsIn, openWindow, showWindow, wasJustPlaced,
   type OpenWindow,
 } from "./browser";
+import { matchRule } from "./rules";
 import { captureSnapshot, groupByWindow, listSessions } from "./sessions";
-import { saveTabs } from "./workspaces";
+import { readLater, saveTabs } from "./workspaces";
 
 export interface SpaceState {
   current: string | null;
@@ -24,7 +25,7 @@ export type SpaceCommand =
   | { type: "assign"; spaceId: string; windowId: number }
   | { type: "snapshot"; spaceId: string }
   | { type: "reopen"; sessionId: string; entryIds: string[] }
-  | { type: "quick-capture"; spaceId?: string; windowId?: number };
+  | { type: "quick-capture"; spaceId?: string; windowId?: number; later?: boolean };
 
 const KEY = "spaceState";
 const EMPTY: SpaceState = { current: null, windows: {} };
@@ -186,22 +187,43 @@ async function reopen(sessionId: string, entryIds: string[]): Promise<{ opened: 
 async function quickCapture(
   asked: ReturnType<typeof browser.tabs.query>,
   spaceId?: string,
+  later = false,
 ): Promise<{ added: number; space: string }> {
   const [tab] = await asked;
   if (!tab || tab.incognito || !isSupportedUrl(tab.url)) {
     throw new Error("This page can't be kept. TabSpace only keeps web pages and local files.");
   }
   const state = await getSpaceState();
-  const wanted = spaceId ?? state.windows[tab.windowId ?? -1] ?? state.current;
+  const rule = matchRule(tab.url, await db.rules.toArray());
+  const wanted = spaceId ?? rule?.workspaceId ?? state.windows[tab.windowId ?? -1] ?? state.current;
   const spaces = (await db.workspaces.toArray())
     .filter((space) => !space.isArchived)
     .sort((a, b) => b.lastAccessedAt - a.lastAccessedAt);
-  const target = spaces.find((space) => space.id === wanted) ?? spaces[0];
+  // A rule can point at an archived space, so fall back to where the person is.
+  const target = spaces.find((space) => space.id === wanted)
+    ?? spaces.find((space) => space.id === (state.windows[tab.windowId ?? -1] ?? state.current)) ?? spaces[0];
   if (!target) throw new Error("Create a space first, then keep pages in it.");
-  const { added } = await saveTabs(target.id, [
-    { title: tab.title ?? tab.url, url: tab.url, favicon: tab.favIconUrl, pinned: false },
-  ]);
+  const link = { title: tab.title ?? tab.url, url: tab.url, favicon: tab.favIconUrl, pinned: false };
+  const folder = rule?.workspaceId === target.id ? rule.collectionId : null;
+  if (later) {
+    await readLater(target.id, link, folder);
+    return { added: 1, space: target.name };
+  }
+  const { added } = await saveTabs(target.id, [link], folder);
   return { added, space: target.name };
+}
+
+/** Brings a page to the space its site belongs to, when that rule asks for it. */
+export async function routeTab(tab: { id: number; windowId: number; url: string }): Promise<boolean> {
+  if (wasJustPlaced(tab.id)) return false;
+  const rule = matchRule(tab.url, await db.rules.toArray());
+  if (!rule?.move) return false;
+  const [state, windows, space] = await Promise.all([getSpaceState(), getOpenWindows(), db.workspaces.get(rule.workspaceId)]);
+  if (!space || space.isArchived || state.windows[tab.windowId] === rule.workspaceId) return false;
+  // Not in a normal window: incognito, a popup, or already closed.
+  if (!windows.some((win) => win.id === tab.windowId)) return false;
+  const [target] = windowsOf(rule.workspaceId, windows, state);
+  return target ? moveTab(tab.id, tab.windowId, target.id) : false;
 }
 
 const lastChecked = new Map<string, number>();
@@ -237,7 +259,7 @@ export function prepareCommand(command: SpaceCommand): () => Promise<unknown> {
     const asked = browser.tabs.query(
       windowId === undefined ? { active: true, lastFocusedWindow: true } : { active: true, windowId },
     );
-    return () => quickCapture(asked, command.spaceId);
+    return () => quickCapture(asked, command.spaceId, command.later);
   }
   return () => runCommand(command);
 }
