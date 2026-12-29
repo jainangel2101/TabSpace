@@ -8,6 +8,7 @@ import type {
   Note,
   SavedSession,
   SavedTab,
+  SiteRule,
   TabCollection,
   Task,
   Workspace,
@@ -36,6 +37,7 @@ export class TabSpaceDatabase extends Dexie {
   activity!: Table<WorkspaceActivity, string>;
   tasks!: Table<Task, string>;
   notes!: Table<Note, string>;
+  rules!: Table<SiteRule, string>;
 
   constructor(name = "tabspace-local") {
     super(name);
@@ -95,6 +97,7 @@ export class TabSpaceDatabase extends Dexie {
       tasks: "id, workspaceId",
       notes: "id, workspaceId",
     });
+    this.version(4).stores({ rules: "id, workspaceId, site" });
   }
 }
 

@@ -10,7 +10,7 @@ export default defineConfig({
     name: "TabSpace",
     description: "Give every part of your life its own browser windows, links and history.",
     permissions: ["tabs", "storage", "alarms"],
-    optional_permissions: ["notifications"],
+    optional_permissions: ["notifications", "bookmarks"],
     commands: {
       "open-palette": {
         suggested_key: { default: "Alt+Shift+K" },

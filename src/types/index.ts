@@ -111,6 +111,8 @@ export interface SavedTab {
   isPinned: boolean;
   status: SavedTabStatus;
   lastOpenedAt?: number;
+  /** When it was set aside to read later. Empty once read. */
+  queuedAt?: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -242,9 +244,20 @@ export interface Note {
   updatedAt: number;
 }
 
+/** A site that belongs to a space. */
+export interface SiteRule {
+  id: string;
+  site: string;
+  workspaceId: string;
+  collectionId: string | null;
+  /** Also bring its open tabs to the space's window. */
+  move: boolean;
+  createdAt: number;
+}
+
 export interface TabSpaceBackupEnvelope {
   format: "tabspace-backup";
-  schemaVersion: 3;
+  schemaVersion: 4;
   exportedAt: number;
   workspaces: Workspace[];
   collections: TabCollection[];
@@ -252,6 +265,7 @@ export interface TabSpaceBackupEnvelope {
   sessions: SavedSession[];
   tasks: Task[];
   notes: Note[];
+  rules: SiteRule[];
   templates: WorkspaceTemplate[];
   customizationProfiles: CustomizationProfile[];
   preferences: AppPreferences | null;
