@@ -11,12 +11,11 @@ TabSpace is a browser extension that gives every part of your life its own windo
 
 [Download](#download) | [What it does](#what-it-does) | [Get started](#get-started) | [Privacy](#privacy-and-permissions) | [How it is built](#how-it-is-built)
 
-> **Latest update, 28 December 2026**
+> **Latest update, 29 December 2026**
 >
-> - Version 1.0.0 is ready to [download](https://github.com/jainangel2101/TabSpace/releases/download/v1.0.0/tabspace-1.0.0-chrome-edge.zip) for Chrome and Edge, with nothing to build.
-> - Every space now has tasks and notes, and Today collects what is due.
-> - Search covers tabs, links, notes, tasks, spaces and history.
-> - The page takes on the colour of the space you are in.
+> - Read later sets a tab aside and keeps it in a queue.
+> - Links come in from bookmarks, files and pasted lists.
+> - Sites can belong to a space, and Tidy up finds repeats and idle links.
 
 ## What it does
 
@@ -31,6 +30,7 @@ TabSpace is a browser extension that gives every part of your life its own windo
 | --- | --- |
 | **Spaces** | Each has its own browser windows, colour, look and behaviour. After a restart, windows are matched back to their space. |
 | **Shelf** | Keep links in folders. Keeping never replaces what is there and skips links you already have. Drag tabs onto a folder or another space. |
+| **Site rules** | Give a site to a space and pages you keep from it are filed there. It can also move its tabs to that space's window, if you turn that on. |
 
 ### Remember
 
@@ -38,6 +38,7 @@ TabSpace is a browser extension that gives every part of your life its own windo
 | --- | --- |
 | **Timeline** | Open spaces are recorded automatically, every 2 minutes by default and only when something changed. Drag back to see a space as it was, and reopen just the tabs you have closed since. |
 | **Backups** | Export everything to a file. Importing shows what would be added first and never changes what you have. |
+| **Read later** | Press the clock on a tab to set it aside and close it. The queue is on Today, oldest first. |
 
 ### Plan
 
@@ -51,6 +52,8 @@ TabSpace is a browser extension that gives every part of your life its own windo
 | Feature | What you can do |
 | --- | --- |
 | **Search** | Open tabs, kept links, notes, tasks, spaces, history and commands in one place. |
+| **Import links** | From this browser's bookmarks, a bookmarks file or a pasted list such as a OneTab export. Choose the folders first, undo afterwards. |
+| **Tidy up** | Finds repeated tabs, repeated links and links you haven't opened in a while. Nothing goes until you say so. |
 
 ### Make it yours
 
@@ -142,6 +145,7 @@ Everything is stored in your browser. Private spaces take no automatic snapshots
 | `storage` | Always | Remember which window belongs to which space |
 | `alarms` | Always | Take automatic snapshots |
 | `notifications` | If you turn on reminders | Remind you |
+| `bookmarks` | If you import bookmarks | Read this browser's bookmarks |
 
 TabSpace makes no requests of its own.
 
@@ -168,6 +172,9 @@ src/services/spaces.ts        Which windows belong to which space, and switching
 src/services/sessions.ts      Snapshots, retention and comparison
 src/services/workspaces.ts    Spaces, folders, kept links, templates
 src/services/planner.ts       Tasks and notes
+src/services/links.ts         Link import
+src/services/rules.ts         Sites that belong to a space
+src/services/tidy.ts          Repeats and idle links
 src/services/backup.ts        Checked import
 src/services/search.ts        Ranking
 src/hooks/live.ts             Live database and tab state for React

@@ -4,13 +4,16 @@ import { db } from "../database/db";
 import type { OpenWindow } from "../services/browser";
 import Dexie from "dexie";
 import { TabSpaceDatabase } from "../database/db";
-import { addNote, addTask, dueLabel, holdDraft, isDue, linksIn, parseTask, recoverDrafts, saveNote, sortTasks, updateTask } from "../services/planner";
+import { addNote, addTask, dueLabel, dueReminder, holdDraft, isDue, linksIn, parseTask, recoverDrafts, saveNote, sortTasks, updateTask } from "../services/planner";
 import { applyImport, planImport } from "../services/backup";
+import { foldersFromBookmarks, foldersFromFile, foldersFromText, importLinks } from "../services/links";
+import { addRule, matchRule, normalizeSite } from "../services/rules";
+import { planTidy } from "../services/tidy";
 import { search, type SearchItem } from "../services/search";
 import { captureSnapshot, diffWithNow, KEEP_AUTO, listSessions } from "../services/sessions";
-import { autoSnapshot, getSpaceState, matchWindow, prepareCommand, runCommand } from "../services/spaces";
+import { autoSnapshot, getSpaceState, matchWindow, prepareCommand, routeTab, runCommand } from "../services/spaces";
 import {
-  createCollection, createWorkspace, deleteWorkspace, duplicateWorkspace, exportWorkspaceBackup, getWorkspaceTabs, idleDays, saveTabs,
+  createCollection, createWorkspace, deleteCollection, deleteWorkspace, readLater, setQueued, duplicateWorkspace, exportWorkspaceBackup, getWorkspaceTabs, idleDays, saveTabs,
   toggleTabFavorite,
 } from "../services/workspaces";
 
@@ -51,7 +54,12 @@ vi.stubGlobal("browser", {
       windows.find((win) => win.id === windowId)!.tabs.push({ id: nextId++, windowId, url, title: url, pinned, active: false });
     },
     remove: async (id: number) => windows.forEach((win) => (win.tabs = win.tabs.filter((tab) => tab.id !== id))),
-    query: async ({ windowId }: { windowId?: number }) => structuredClone(windows.filter((win) => (windowId ? win.id === windowId : win.focused)).flatMap((win) => win.tabs.filter((tab) => tab.active))),
+    query: async ({ windowId, active }: { windowId?: number; active?: boolean }) => structuredClone(windows.filter((win) => (windowId ? win.id === windowId : win.focused)).flatMap((win) => win.tabs.filter((tab) => !active || tab.active))),
+    move: async (id: number, { windowId }: { windowId: number }) => {
+      const from = windows.find((win) => win.tabs.some((tab) => tab.id === id))!;
+      const [tab] = from.tabs.splice(from.tabs.findIndex((item) => item.id === id), 1);
+      windows.find((win) => win.id === windowId)!.tabs.push({ ...tab, windowId });
+    },
   },
 });
 
@@ -309,6 +317,166 @@ describe("tasks and notes", () => {
     expect(await after.tabs.get("t")).toMatchObject({ url: A, tags: ["x"] });
     expect(await after.tasks.count()).toBe(0);
     after.close();
+  });
+});
+
+describe("bringing links in", () => {
+  it("reads browser bookmarks, bookmark files and pasted lists", () => {
+    expect(foldersFromBookmarks([{ title: "", children: [
+      { title: "Bookmarks bar", children: [
+        { title: "A", url: A },
+        { title: "Work", children: [{ title: "B", url: B }, { title: "Deep", children: [{ title: "", url: C }, { title: "x", url: "javascript:void 0" }] }] },
+        { title: "Empty", children: [] },
+      ] },
+    ] }])).toEqual([
+      { name: "Bookmarks bar", links: [{ url: A, title: "A" }] },
+      { name: "Work", links: [{ url: B, title: "B" }] },
+      { name: "Work / Deep", links: [{ url: C, title: C }] },
+    ]);
+    const file = `<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><p><DT><H3 ADD_DATE="1">R &amp; D</H3><DL><p>
+      <DT><A HREF="https://a.test/?x=1&amp;y=2" ICON="data:x">Tom&#39;s <b>page</b></A></DL><p><DT><A HREF="${B}">B</A><DT><A HREF="place:x">no</A></DL>`;
+    expect(foldersFromFile(file)).toEqual([
+      { name: "R & D", links: [{ url: "https://a.test/?x=1&y=2", title: "Tom's page" }] },
+      { name: "Bookmarks", links: [{ url: B, title: "B" }] },
+    ]);
+    expect(foldersFromText(`${A} | A | b\r\n${A}\r\n\r\nnotes\n\n- [See B](${B})\n${C}`)).toEqual([
+      { name: "Pasted links", links: [{ url: A, title: "A | b" }] },
+      { name: "Pasted links 2", links: [{ url: B, title: "See B" }, { url: C, title: C }] },
+    ]);
+    expect(foldersFromText("nothing here")).toEqual([]);
+  });
+
+  it("adds only what is new, reuses folders and can be undone", async () => {
+    const space = await createWorkspace("Work");
+    const docs = await createCollection(space.id, "Docs");
+    await saveTabs(space.id, [{ title: "mine", url: A }]);
+    const link = (url: string) => ({ url, title: url });
+    const result = await importLinks([{ name: "Docs", links: [link(A), link(B)] }, { name: "New", links: [link(C)] }, { name: "Known", links: [link(A)] }], { spaceId: space.id });
+    expect(result).toMatchObject({ added: 2, skipped: 2 });
+    expect((await db.collections.toArray()).map((row) => row.name).sort()).toEqual(["Docs", "New"]);
+    expect((await getWorkspaceTabs(space.id)).map((tab) => [tab.title, tab.collectionId === docs.id])).toEqual([["mine", false], [B, true], [C, false]]);
+    await result.undo();
+    expect((await getWorkspaceTabs(space.id)).map((tab) => tab.title)).toEqual(["mine"]);
+    expect((await db.collections.toArray()).map((row) => row.name)).toEqual(["Docs"]);
+    const before = await db.workspaces.count();
+    const made = await importLinks([{ name: "New", links: [link(A)] }], { newSpace: "Bookmarks" });
+    expect(await db.workspaces.count()).toBe(before + 1);
+    await made.undo();
+    expect(await db.workspaces.count()).toBe(before);
+  });
+
+  it("stays quick with thousands of bookmarks", async () => {
+    const space = await createWorkspace("Work");
+    const folders = Array.from({ length: 100 }, (_, f) => ({ name: `F${f}`, links: Array.from({ length: 30 }, (_, i) => ({ url: `https://x.test/${f}/${i}`, title: "x" })) }));
+    expect((await importLinks(folders, { spaceId: space.id })).added).toBe(3000);
+  }, 20_000);
+});
+
+describe("sites that belong to a space", () => {
+  const rule = (site: string) => ({ id: site, site, workspaceId: "w", collectionId: null, move: false, createdAt: 0 });
+
+  it("understands sites and picks the most specific match", () => {
+    expect(["https://www.GitHub.com/", "github.com/acme/", "localhost:3000", "hello", "javascript:alert(1)", ""].map(normalizeSite))
+      .toEqual(["github.com", "github.com/acme", "localhost:3000", null, null, null]);
+    const rules = [rule("github.com"), rule("github.com/acme"), rule("docs.github.com")];
+    const site = (url: string) => matchRule(url, rules)?.site ?? null;
+    expect(site("https://www.github.com/other")).toBe("github.com");
+    expect(site("https://github.com/acme/repo")).toBe("github.com/acme");
+    expect(site("https://github.com/acmeco")).toBe("github.com");
+    expect(site("https://docs.github.com/en")).toBe("docs.github.com");
+    expect(site("https://notgithub.com/")).toBeNull();
+  });
+
+  it("files kept pages by site, and lets an explicit choice win", async () => {
+    const [work, home] = [await createWorkspace("Work"), await createWorkspace("Home")];
+    const folder = await createCollection(work.id, "Code");
+    const made = await addRule(work.id, "a.test");
+    await db.rules.update(made.id, { collectionId: folder.id });
+    await expect(addRule(home.id, "https://www.a.test")).rejects.toThrow("already belongs to Work");
+    const win = addWindow([A], { focused: true });
+    win.tabs[0].active = true;
+    await runCommand({ type: "assign", spaceId: home.id, windowId: win.id });
+    expect(await runCommand({ type: "quick-capture" })).toEqual({ added: 1, space: "Work" });
+    expect((await getWorkspaceTabs(work.id))[0].collectionId).toBe(folder.id);
+    expect(await runCommand({ type: "quick-capture", spaceId: home.id })).toEqual({ added: 1, space: "Home" });
+    await deleteCollection(folder.id);
+    expect((await db.rules.get(made.id))!.collectionId).toBeNull();
+    await deleteWorkspace(work.id);
+    expect(await db.rules.count()).toBe(0);
+  });
+
+  it("moves tabs only when asked to, and never closes a window or undoes a reopen", async () => {
+    const [work, home] = [await createWorkspace("Work"), await createWorkspace("Home")];
+    const [workWin, homeWin] = [addWindow([C]), addWindow([A, B])];
+    const made = await addRule(work.id, "a.test");
+    await runCommand({ type: "assign", spaceId: home.id, windowId: homeWin.id });
+    const page = homeWin.tabs[0];
+    expect(await routeTab(page)).toBe(false);
+    await db.rules.update(made.id, { move: true });
+    expect(await routeTab(page)).toBe(false); // Work isn't open yet
+    await runCommand({ type: "assign", spaceId: work.id, windowId: workWin.id });
+    expect(await routeTab(page)).toBe(true);
+    expect(workWin.tabs.map((tab) => tab.url)).toEqual([C, A]);
+    expect(await routeTab({ ...page, windowId: workWin.id })).toBe(false);
+    homeWin.tabs[0].url = A;
+    expect(await routeTab(homeWin.tabs[0])).toBe(false); // last tab in its window
+    homeWin.incognito = true;
+    expect(await routeTab(homeWin.tabs[0])).toBe(false);
+  });
+});
+
+describe("reading later, reminders and tidying", () => {
+  it("queues a page once and keeps it on the shelf after reading", async () => {
+    const space = await createWorkspace("Work");
+    await readLater(space.id, { title: "A", url: A });
+    const [{ queuedAt, id }] = await getWorkspaceTabs(space.id);
+    await readLater(space.id, { title: "A", url: A });
+    expect(await getWorkspaceTabs(space.id)).toMatchObject([{ queuedAt }]);
+    await setQueued(id, false);
+    expect((await getWorkspaceTabs(space.id))[0].queuedAt).toBeUndefined();
+    await expect(readLater(space.id, { title: "x", url: "chrome://settings" })).rejects.toThrow("can't be kept");
+  });
+
+  it("reminds once a day, after nine, about open non-private spaces", async () => {
+    const [work, secret] = [await createWorkspace("Work"), await createWorkspace({ name: "Secret", isPrivate: true })];
+    for (const title of ["a", "b", "c", "d"]) await addTask(work.id, { title, due: "2026-12-23", important: false });
+    await addTask(secret.id, { title: "hidden", due: "2026-12-23", important: false });
+    const [tasks, spaces] = [await db.tasks.toArray(), await db.workspaces.toArray()];
+    const at = (day: number, hour: number) => new Date(2026, 11, day, hour);
+    expect(dueReminder(tasks, spaces, undefined, at(23, 9))).toMatchObject({ day: "2026-12-23", title: "4 tasks due", message: expect.stringMatching(/ and 1 more$/) });
+    expect(dueReminder(tasks, spaces, undefined, at(23, 8))).toBeNull();
+    expect(dueReminder(tasks, spaces, "2026-12-23", at(23, 12))).toBeNull();
+    expect(dueReminder(tasks, spaces, undefined, at(22, 12))).toBeNull();
+    expect(dueReminder(tasks.filter((task) => task.title === "hidden"), spaces, undefined, at(23, 12))).toBeNull();
+  });
+
+  it("suggests repeats and idle links but spares the copies that matter", async () => {
+    const space = await createWorkspace("Work");
+    await saveTabs(space.id, [A, B, C, "https://d.test/"].map((url) => ({ title: url, url })));
+    const [a, b, c, d] = await getWorkspaceTabs(space.id);
+    const old = { createdAt: 0 };
+    const links = [a, { ...a, id: "starred", isFavorite: true, ...old }, { ...b, ...old }, { ...c, ...old, queuedAt: 5 }, d];
+    const [{ tabs }] = open([A, B, A]);
+    tabs[2].active = true;
+    const plan = planTidy(tabs, links, 7);
+    expect(plan.repeatedTabs).toEqual([tabs[0]]);
+    expect(plan.repeatedLinks.map((link) => link.id)).toEqual([a.id]);
+    expect(plan.idleLinks.map((link) => link.id)).toEqual([b.id]);
+  });
+
+  it("keeps queue and site rules in backups without stealing a site", async () => {
+    const space = await createWorkspace("Work");
+    await readLater(space.id, { title: "A", url: A });
+    await addRule(space.id, "a.test");
+    await addRule(space.id, "b.test");
+    const backup = JSON.stringify(await exportWorkspaceBackup());
+    await deleteWorkspace(space.id);
+    const other = await createWorkspace("Other");
+    await addRule(other.id, "b.test");
+    const plan = await planImport(backup);
+    await applyImport(plan);
+    expect((await getWorkspaceTabs(space.id))[0].queuedAt).toBeGreaterThan(0);
+    expect((await db.rules.orderBy("site").toArray()).map((row) => [row.site, row.workspaceId])).toEqual([["a.test", space.id], ["b.test", other.id]]);
   });
 });
 
