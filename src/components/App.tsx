@@ -4,26 +4,29 @@ import { db, ensureDatabaseSeeded } from "../database/db";
 import { savedUrlKey } from "../database/defaults";
 import { useLive, useLook, useOpenWindows, useSpaceState } from "../hooks/live";
 import { planImport, type ImportPlan } from "../services/backup";
-import { focusTab, openLink, type OpenTab } from "../services/browser";
+import { closeTabs, focusTab, openLink, openTabsIn, type OpenTab } from "../services/browser";
 import type { SearchItem } from "../services/search";
 import { addNote, dueLabel, isDue, noteTitle, recoverDrafts } from "../services/planner";
 import { listSessions } from "../services/sessions";
+import { planTidy, type TidyPlan } from "../services/tidy";
 import { send } from "../services/spaces";
 import {
   archiveWorkspace, assignTabCollection, deleteWorkspace, duplicateWorkspace, exportWorkspaceBackup, getWorkspaceTabs,
-  listCollections, markTabOpened, reorderWorkspaces, saveTabs, saveWorkspaceAsTemplate, sortWorkspaces, unarchiveWorkspace,
+  listCollections, markTabOpened, readLater, reorderWorkspaces, saveTabs, saveWorkspaceAsTemplate, sortWorkspaces, unarchiveWorkspace,
 } from "../services/workspaces";
 import type { Note, SavedSession, SavedTab, TabCollection, Task, Workspace, WorkspaceTemplate } from "../types";
 import { Dock } from "./Dock";
 import type { Dragged } from "./drag";
 import { momentLabel, momentPhrase, plural } from "./format";
 import { ImportDialog } from "./ImportDialog";
+import { LinkImportDialog } from "./LinkImportDialog";
 import { Palette } from "./Palette";
 import { Planner, Today } from "./Planner";
 import { Shelf } from "./Shelf";
 import { SpaceDialog } from "./SpaceDialog";
 import { StageNow, StagePast } from "./Stage";
 import { Studio } from "./Studio";
+import { TidyDialog } from "./TidyDialog";
 import { Timeline } from "./Timeline";
 
 interface Toast { text: string; undo?: () => unknown; isError?: boolean }
@@ -32,11 +35,12 @@ export function App({ narrow = false }: { narrow?: boolean }) {
   const [ready, setReady] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [momentId, setMomentId] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<"create" | "edit" | "search" | null>(null);
+  const [dialog, setDialog] = useState<"create" | "edit" | "search" | "links" | null>(null);
   const [today, setToday] = useState(false);
   const [noteId, setNoteId] = useState<string | null>(null);
   const [studio, setStudio] = useState(false);
   const [plan, setPlan] = useState<ImportPlan | null>(null);
+  const [tidy, setTidy] = useState<TidyPlan | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const filePicker = useRef<HTMLInputElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -72,6 +76,9 @@ export function App({ narrow = false }: { narrow?: boolean }) {
   const openSpaces = useMemo(() => spaces.filter((item) => !item.isPrivate), [spaces]);
   const todayTasks = allTasks.filter((task) => openSpaces.some((item) => item.id === task.workspaceId));
 
+  const queued = useLive(() => db.tabs.filter((link) => Boolean(link.queuedAt)).toArray(), [ready], [] as SavedTab[]);
+  const queue = queued.filter((link) => openSpaces.some((item) => item.id === link.workspaceId)).sort((a, b) => a.queuedAt! - b.queuedAt!);
+
   const owners = useMemo(() => new Set(all.map((item) => item.id)), [all]);
   const mine = windows.filter((win) => state.windows[win.id] === id);
   const loose = windows.filter((win) => !owners.has(state.windows[win.id]));
@@ -93,9 +100,11 @@ export function App({ narrow = false }: { narrow?: boolean }) {
 
   useEffect(() => {
     const onHash = () => {
-      if (location.hash !== "#search") return;
+      const { hash } = location;
+      if (hash !== "#search" && hash !== "#today") return;
       history.replaceState(null, "", location.pathname);
-      setDialog("search");
+      if (hash === "#search") setDialog("search");
+      else { setMomentId(null); setToday(true); }
     };
     const onKey = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "k") {
@@ -119,6 +128,28 @@ export function App({ narrow = false }: { narrow?: boolean }) {
       const { added } = await saveTabs(target, tabs, folder);
       const name = all.find((item) => item.id === target)?.name;
       setToast({ text: added ? `Kept ${plural(added, "link")} in ${name}` : `Already on the shelf in ${name}` });
+    } catch (error) { fail(error); }
+  };
+  const later = async (tab: OpenTab) => {
+    try {
+      await readLater(id, tab);
+      const [closed] = await closeTabs([tab]);
+      setToast({ text: `${tab.title} is in Read later`, undo: closed && (() => openTabsIn(closed.windowId, [closed])) });
+    } catch (error) { fail(error); }
+  };
+  const openTidy = () => { if (space) setTidy(planTidy(openTabs, links, space.behavior.inactiveTabDays)); };
+  const tidyUp = async (tabs: OpenTab[], gone: SavedTab[]) => {
+    try {
+      await db.tabs.bulkDelete(gone.map((link) => link.id));
+      const closed = await closeTabs(tabs);
+      const done = [closed.length && `Closed ${plural(closed.length, "tab")}`, gone.length && `${closed.length ? "removed" : "Removed"} ${plural(gone.length, "link")}`];
+      setToast({
+        text: done.filter(Boolean).join(", ") || "Those were the last tabs in their windows, so they stayed open",
+        undo: closed.length || gone.length ? async () => {
+          await db.tabs.bulkPut(gone);
+          for (const tab of closed) await openTabsIn(tab.windowId, [tab]);
+        } : undefined,
+      });
     } catch (error) { fail(error); }
   };
   const snapshot = () => send<{ tabs: number }>({ type: "snapshot", spaceId: id })
@@ -174,6 +205,9 @@ export function App({ narrow = false }: { narrow?: boolean }) {
       ["Take snapshot", snapshot],
       ["Write a note", writeNote],
       ["Show today's tasks", () => setToday(true)],
+      ["Show what to read later", () => setToday(true)],
+      ["Tidy up this space", openTidy],
+      ["Import bookmarks and links", () => setDialog("links")],
       ["New space", () => setDialog("create")],
       ["Customise this space", () => setStudio(true)],
       ["Export backup", exportBackup],
@@ -253,6 +287,7 @@ export function App({ narrow = false }: { narrow?: boolean }) {
           <div id="space-menu" ref={menu} {...{ popover: "auto" }} className="menu">
             {space && <>
               <button type="button" onClick={() => { menu.current?.hidePopover(); setDialog("edit"); }}>Edit space</button>
+              <button type="button" onClick={() => { menu.current?.hidePopover(); openTidy(); }}>Tidy up</button>
               <button type="button" onClick={act(async () => select((await duplicateWorkspace(id)).id), "Space duplicated")}>Duplicate space</button>
               <button type="button" onClick={act(() => saveWorkspaceAsTemplate(id, space.name), "Saved as a template")}>Save as template</button>
               <button type="button" onClick={() => { const row = space; act(() => archiveWorkspace(row.id))(); setToast({ text: `Archived ${row.name}`, undo: () => unarchiveWorkspace(row.id) }); }}>Archive space</button>
@@ -264,13 +299,14 @@ export function App({ narrow = false }: { narrow?: boolean }) {
             </>}
             {archived.map((item) => <button key={item.id} type="button" onClick={act(async () => { await unarchiveWorkspace(item.id); select(item.id); })}>Bring back {item.name}</button>)}
             {archived.length > 0 && <hr />}
+            <button type="button" onClick={() => { menu.current?.hidePopover(); setDialog("links"); }}>Import links</button>
             <button type="button" onClick={act(exportBackup)}>Export backup</button>
             <button type="button" onClick={() => { menu.current?.hidePopover(); filePicker.current?.click(); }}>Import backup</button>
           </div>
         </header>
 
         {today ? (
-          <Today spaces={openSpaces} tasks={todayTasks} onSelect={select} onRemoveTask={(task) => void removeTask(task)} />
+          <Today spaces={openSpaces} tasks={todayTasks} queue={queue} onError={fail} onSelect={select} onRemoveTask={(task) => void removeTask(task)} />
         ) : space ? (
           <>
             <section className="title">
@@ -310,7 +346,7 @@ export function App({ narrow = false }: { narrow?: boolean }) {
                     {space.name} isn't open. Switching {sessions.length && space.behavior.startupBehavior === "restore-last" ? "brings back its last session" : "opens its own window"} and tucks the other spaces away. Nothing gets closed.
                   </p>
                 )}
-                <StageNow windows={mine} loose={loose} keptKeys={keptKeys} spaceName={space.name} onKeep={(tabs) => void keep(tabs)} onAssign={(windowId) => void send({ type: "assign", spaceId: id, windowId }).catch(fail)} />
+                <StageNow windows={mine} loose={loose} keptKeys={keptKeys} spaceName={space.name} onKeep={(tabs) => void keep(tabs)} onLater={(tab) => void later(tab)} onAssign={(windowId) => void send({ type: "assign", spaceId: id, windowId }).catch(fail)} />
                 <Planner space={space} tasks={tasks} notes={notes} openNoteId={noteId} onOpenNote={setNoteId} onRemoveTask={(task) => void removeTask(task)} onRemoveNote={(note) => void removeNote(note)} onError={fail} />
                 <Shelf
                   space={space}
@@ -338,6 +374,18 @@ export function App({ narrow = false }: { narrow?: boolean }) {
         <SpaceDialog space={dialog === "edit" ? space ?? undefined : undefined} templates={templates} onClose={() => setDialog(null)} onSaved={(saved) => select(saved.id)} />
       )}
       {dialog === "search" && <Palette load={loadSearch} onClose={() => setDialog(null)} />}
+      {tidy && space && <TidyDialog space={space} plan={tidy} onClose={() => setTidy(null)} onTidy={(tabs, gone) => void tidyUp(tabs, gone)} />}
+      {dialog === "links" && (
+        <LinkImportDialog
+          spaces={spaces}
+          spaceId={id}
+          onClose={() => setDialog(null)}
+          onDone={({ spaceId, added, skipped, undo }) => {
+            select(spaceId);
+            setToast({ text: added ? `Added ${plural(added, "link")}${skipped ? `, skipped ${skipped} already here` : ""}` : "Everything there is already on the shelf", undo: added ? undo : undefined });
+          }}
+        />
+      )}
       {plan && <ImportDialog plan={plan} onClose={() => setPlan(null)} onDone={(text) => setToast({ text })} />}
       <input ref={filePicker} type="file" hidden accept="application/json,.json" data-testid="import-file" onChange={(event) => {
         const chosen = event.target.files?.[0];

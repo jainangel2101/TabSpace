@@ -1,12 +1,13 @@
-import { Bookmark, LayoutDashboard, PanelRight } from "lucide-react";
+import { Bookmark, Clock, LayoutDashboard, PanelRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { db, ensureDatabaseSeeded } from "../database/db";
 import { useLive, useLook, useSpaceState } from "../hooks/live";
 import { openDashboard } from "../services/browser";
 import { addTask, parseTask } from "../services/planner";
+import { matchRule } from "../services/rules";
 import { send } from "../services/spaces";
 import { sortWorkspaces } from "../services/workspaces";
-import type { Workspace } from "../types";
+import type { SiteRule, Workspace } from "../types";
 import { TaskField } from "./Planner";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 
@@ -19,18 +20,24 @@ export function Popup() {
   const [windowId, setWindowId] = useState<number>();
   const [target, setTarget] = useState("");
   const [message, setMessage] = useState("");
+  const [url, setUrl] = useState("");
+  const rules = useLive(() => db.rules.toArray(), [], [] as SiteRule[]);
   const state = useSpaceState();
   const spaces = useLive(() => db.workspaces.toArray().then((rows) => sortWorkspaces(rows).filter((row) => !row.isArchived)), [], [] as Workspace[]);
   useEffect(() => {
     void ensureDatabaseSeeded();
+    void browser.tabs.query({ active: true, currentWindow: true }).then(([tab]) => setUrl(tab?.url ?? ""));
     void browser.windows.getCurrent().then((win) => setWindowId(win.id));
   }, []);
   const here = spaces.find((space) => space.id === state.windows[windowId ?? -1]) ?? spaces.find((space) => space.id === state.current) ?? spaces[0] ?? null;
+  // A site that belongs to a space is kept there unless you pick another.
+  const home = spaces.find((space) => space.id === matchRule(url, rules)?.workspaceId) ?? here;
+  const chosen = spaces.find((space) => space.id === target) ?? home;
   useLook(here);
 
   const report = (error: unknown) => setMessage(error instanceof Error ? error.message : "That didn't work. Try again.");
-  const keep = () => send<{ added: number; space: string }>({ type: "quick-capture", windowId, spaceId: target || here?.id })
-    .then(({ added, space }) => setMessage(added ? `Kept in ${space}` : `Already on the shelf in ${space}`))
+  const keep = (later = false) => send<{ added: number; space: string }>({ type: "quick-capture", windowId, spaceId: chosen?.id, later })
+    .then(({ added, space }) => setMessage(later ? `Added to Read later in ${space}` : added ? `Kept in ${space}` : `Already on the shelf in ${space}`))
     .catch(report);
 
   function openPanel() {
@@ -45,11 +52,11 @@ export function Popup() {
     <main className="popup">
       <div className="popup-keep">
         <button type="button" className="button primary" disabled={!here} onClick={() => void keep()}><Bookmark size={16} /> Keep this page</button>
-        <select aria-label="Keep it in" value={target || here?.id || ""} onChange={(event) => setTarget(event.target.value)}>
+        <button type="button" className="button" disabled={!here} onClick={() => void keep(true)}><Clock size={16} /> Read later</button>
+        <select aria-label="Keep it in" value={chosen?.id ?? ""} onChange={(event) => setTarget(event.target.value)}>
           {spaces.map((space) => <option key={space.id} value={space.id}>{space.name}</option>)}
         </select>
-        {here && <TaskField onAdd={(text) => {
-          const chosen = spaces.find((space) => space.id === target) ?? here;
+        {chosen && <TaskField onAdd={(text) => {
           addTask(chosen.id, parseTask(text)).then(() => setMessage(`Task added to ${chosen.name}`), report);
         }} />}
       </div>

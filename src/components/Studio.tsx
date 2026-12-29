@@ -6,6 +6,7 @@ import { isSupportedUrl } from "../services/browser";
 import { clearWorkspaceAppearance, readFileAsDataUrl, updatePreferences, updateWorkspaceAppearance, validateWallpaperFile } from "../services/customization";
 import { updateWorkspace } from "../services/workspaces";
 import type { AppearanceSettings, EffectiveAppearance, Workspace, WorkspaceBehavior } from "../types";
+import { SiteRules } from "./SiteRules";
 import { ColorPicker } from "./SpaceDialog";
 
 interface Props {
@@ -120,6 +121,7 @@ export function Studio({ space, look, onClose, onError }: Props) {
             void behave({ defaultUrls: valid });
           }} />
         </label>
+        <SiteRules space={space} onError={onError} />
         <label>Take a snapshot
           <select value={behavior.autoSaveMinutes} disabled={space.isPrivate} onChange={(event) => void behave({ autoSaveMinutes: Number(event.target.value) })}>
             {[...new Set([1, 2, 5, 10, 30, 60, behavior.autoSaveMinutes])].filter(Boolean).sort((a, b) => a - b).map((minutes) => (

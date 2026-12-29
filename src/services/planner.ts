@@ -1,5 +1,5 @@
 import { db } from "../database/db";
-import type { Note, Task } from "../types";
+import type { Note, Task, Workspace } from "../types";
 
 const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
@@ -131,4 +131,17 @@ export async function recoverDrafts(storage: Storage = localStorage): Promise<vo
       .modify({ body, updatedAt: at });
     storage.removeItem(key);
   }
+}
+
+/** One reminder a day, from nine in the morning, and only when something is due. */
+export function dueReminder(
+  tasks: Task[], spaces: Workspace[], lastDay: string | undefined, now = new Date(),
+): { day: string; title: string; message: string } | null {
+  const day = dayKey(now);
+  if (lastDay === day || now.getHours() < 9) return null;
+  const open = new Set(spaces.filter((space) => !space.isPrivate && !space.isArchived).map((space) => space.id));
+  const due = sortTasks(tasks.filter((task) => isDue(task, day) && open.has(task.workspaceId)));
+  if (!due.length) return null;
+  const more = due.length > 3 ? ` and ${due.length - 3} more` : "";
+  return { day, title: due.length === 1 ? "1 task due" : `${due.length} tasks due`, message: due.slice(0, 3).map((task) => task.title).join(", ") + more };
 }

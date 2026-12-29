@@ -1,4 +1,4 @@
-import { Bookmark, BookmarkCheck, X } from "lucide-react";
+import { Bookmark, BookmarkCheck, Clock, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { extractDomain, savedUrlKey } from "../database/defaults";
 import { closeTab, focusTab, type OpenTab, type OpenWindow } from "../services/browser";
@@ -14,11 +14,12 @@ interface NowProps {
   keptKeys: Set<string>;
   spaceName: string;
   onKeep: (tabs: OpenTab[]) => void;
+  onLater: (tab: OpenTab) => void;
   onAssign: (windowId: number) => void;
 }
 
 /** The space's windows as they are right now. */
-export function StageNow({ windows, loose, keptKeys, spaceName, onKeep, onAssign }: NowProps) {
+export function StageNow({ windows, loose, keptKeys, spaceName, onKeep, onLater, onAssign }: NowProps) {
   const card = (win: OpenWindow, index: number, owned: boolean) => (
     <section className={`window ${owned ? "" : "is-loose"}`} key={win.id} aria-label={owned ? `Window ${index + 1}` : "Window without a space"}>
       <header>
@@ -48,6 +49,9 @@ export function StageNow({ windows, loose, keptKeys, spaceName, onKeep, onAssign
                 onClick={() => onKeep([tab])}
               >
                 {kept ? <BookmarkCheck size={15} /> : <Bookmark size={15} />}
+              </button>
+              <button type="button" className="icon-button" aria-label={`Read ${tab.title} later and close it`} title="Read later and close" onClick={() => onLater(tab)}>
+                <Clock size={15} />
               </button>
               <button type="button" className="icon-button" aria-label={`Close ${tab.title}`} title="Close tab" onClick={() => void closeTab(tab.id)}>
                 <X size={15} />

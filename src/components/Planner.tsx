@@ -1,12 +1,14 @@
-import { CalendarDays, ExternalLink, Flag, Plus, Trash2 } from "lucide-react";
+import { CalendarDays, Check, ExternalLink, Flag, Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { extractDomain } from "../database/defaults";
 import { openLink } from "../services/browser";
 import {
   addNote, addTask, dayKey, discardIfEmpty, dueLabel, holdDraft, isDue, linksIn, noteTitle, parseTask, saveNote, sortTasks, updateTask,
 } from "../services/planner";
-import type { Note, Task, Workspace } from "../types";
+import { markTabOpened, setQueued } from "../services/workspaces";
+import type { Note, SavedTab, Task, Workspace } from "../types";
 import { dropTarget } from "./drag";
+import { Favicon } from "./Favicon";
 import { plural } from "./format";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 
@@ -189,8 +191,29 @@ export function Planner({ space, tasks, notes, openNoteId, onOpenNote, onRemoveT
 }
 
 
-/** Everything due today or earlier, space by space. */
-export function Today({ spaces, tasks, onSelect, onRemoveTask }: { spaces: Workspace[]; tasks: Task[]; onSelect: (id: string) => void; onRemoveTask: (task: Task) => void }) {
+function ReminderSwitch({ onError }: { onError: OnError }) {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    void Promise.all([browser.storage.local.get("taskReminders"), browser.permissions.contains({ permissions: ["notifications"] })])
+      .then(([saved, allowed]) => setOn(Boolean(saved.taskReminders) && allowed));
+  }, []);
+  return (
+    <label className="reminder">
+      <input type="checkbox" checked={on} onChange={async (event) => {
+        const wanted = event.target.checked;
+        try {
+          if (wanted && !(await browser.permissions.request({ permissions: ["notifications"] }))) throw new Error("Reminders need permission to show notifications.");
+          await browser.storage.local.set({ taskReminders: wanted });
+          setOn(wanted);
+        } catch (error) { onError(error); }
+      }} />
+      Remind me each morning
+    </label>
+  );
+}
+
+/** What's due today or earlier, space by space, then everything set aside to read. */
+export function Today({ spaces, tasks, queue, onSelect, onRemoveTask, onError }: { spaces: Workspace[]; tasks: Task[]; queue: SavedTab[]; onSelect: (id: string) => void; onRemoveTask: (task: Task) => void; onError: OnError }) {
   const due = sortTasks(tasks.filter((task) => isDue(task)));
   const doneToday = tasks.filter((task) => task.doneAt && dayKey(new Date(task.doneAt)) === dayKey(new Date())).length;
   const groups = spaces.map((space) => ({ space, tasks: due.filter((task) => task.workspaceId === space.id) })).filter((group) => group.tasks.length);
@@ -201,6 +224,7 @@ export function Today({ spaces, tasks, onSelect, onRemoveTask }: { spaces: Works
           <h1>Today</h1>
           <p>{due.length ? `${plural(due.length, "task")} due` : "Nothing due"}{doneToday ? `, ${doneToday} finished today` : ""}</p>
         </div>
+        <ReminderSwitch onError={onError} />
       </section>
       <div className="today">
         {groups.map(({ space, tasks: mine }) => (
@@ -210,6 +234,22 @@ export function Today({ spaces, tasks, onSelect, onRemoveTask }: { spaces: Works
           </section>
         ))}
         {!groups.length && <p className="hint">Give a task a day in any space and it shows up here when the day comes.</p>}
+        <section className="queue" aria-labelledby="queue-title">
+          <div className="section-head"><h2 id="queue-title">Read later</h2><p>{queue.length ? `${plural(queue.length, "page")}, oldest first` : "Press the clock on any tab or kept link to set it aside."}</p></div>
+          <ul>
+            {queue.slice(0, 50).map((link) => (
+              <li key={link.id} className="row">
+                <button type="button" className="row-main" title={link.url} onClick={() => { void markTabOpened(link.id); void openLink(link.url); }}>
+                  <Favicon src={link.favicon} domain={link.domain} />
+                  <span className="row-title">{link.customLabel || link.title}</span>
+                  <span className="tag">{spaces.find((space) => space.id === link.workspaceId)?.name}</span>
+                </button>
+                <button type="button" className="icon-button is-on" aria-label={`Mark ${link.title} as read`} title="Mark as read. It stays on the shelf." onClick={() => void setQueued(link.id, false)}><Check size={16} /></button>
+              </li>
+            ))}
+          </ul>
+          {queue.length > 50 && <p className="folder-empty">{queue.length - 50} more appear as you finish these.</p>}
+        </section>
       </div>
     </>
   );
