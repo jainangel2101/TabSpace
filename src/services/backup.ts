@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { db, ensureDatabaseSeeded } from "../database/db";
 import { cloneBehavior, extractDomain } from "../database/defaults";
-import type { Note, SavedSession, SavedTab, TabCollection, Task, Workspace, WorkspaceTemplate } from "../types";
+import type { Note, SavedSession, SavedTab, SiteRule, TabCollection, Task, Workspace, WorkspaceTemplate } from "../types";
 import { isSupportedUrl } from "./browser";
+import { normalizeSite } from "./rules";
 
 const id = z.string().min(1).max(100);
 const time = z.number().finite().nonnegative().catch(() => Date.now());
@@ -60,7 +61,8 @@ const tab = z.object({
   position: count, tags: z.array(z.string().max(80)).catch([]),
   notes: text(20_000).optional().catch(undefined),
   isFavorite: flag, isPinned: flag, status: z.enum(["active", "inactive", "broken"]).catch("active"),
-  lastOpenedAt: z.number().finite().optional().catch(undefined), createdAt: time, updatedAt: time,
+  lastOpenedAt: z.number().finite().optional().catch(undefined),
+  queuedAt: z.number().finite().optional().catch(undefined), createdAt: time, updatedAt: time,
 }).transform((value): SavedTab => ({ ...value, domain: extractDomain(value.url) }));
 
 const entry = z.object({
@@ -102,6 +104,11 @@ const note = z.object({
   id, workspaceId: id, body: text(100_000), createdAt: time, updatedAt: time,
 }).transform((value): Note => value);
 
+const rule = z.object({
+  id, workspaceId: id, site: z.string().max(300).refine((value) => normalizeSite(value) === value),
+  collectionId: z.string().nullable().catch(null), move: flag, createdAt: time,
+}).transform((value): SiteRule => value);
+
 function keepValid<T>(schema: z.ZodType<T>, rows: unknown): { valid: T[]; rejected: number } {
   const list = Array.isArray(rows) ? rows : [];
   const valid = list.flatMap((row) => {
@@ -119,6 +126,7 @@ export interface ImportPlan {
   sessions: SavedSession[];
   tasks: Task[];
   notes: Note[];
+  rules: SiteRule[];
   templates: WorkspaceTemplate[];
   alreadyHere: number;
   unreadable: number;
@@ -135,7 +143,7 @@ export async function planImport(source: string): Promise<ImportPlan> {
   if (!raw || typeof raw !== "object" || raw.format !== "tabspace-backup") {
     throw new Error("This isn't a TabSpace backup. Choose a file named tabspace-backup.");
   }
-  if (raw.schemaVersion !== 2 && raw.schemaVersion !== 3) {
+  if (![2, 3, 4].includes(raw.schemaVersion as number)) {
     throw new Error("This backup comes from a different version of TabSpace and can't be read here.");
   }
 
@@ -147,13 +155,14 @@ export async function planImport(source: string): Promise<ImportPlan> {
     sessions: keepValid(session, raw.sessions),
     tasks: keepValid(task, raw.tasks),
     notes: keepValid(note, raw.notes),
+    rules: keepValid(rule, raw.rules),
     templates: keepValid(template, (Array.isArray(raw.templates) ? raw.templates : []).filter((row) => !row?.isBuiltIn)),
   };
   const keys = async (table: { toCollection(): { primaryKeys(): PromiseLike<string[]> } }) =>
     new Set(await table.toCollection().primaryKeys());
-  const [spaceIds, folderIds, tabIds, sessionIds, templateIds, taskIds, noteIds] = await Promise.all([
+  const [spaceIds, folderIds, tabIds, sessionIds, templateIds, taskIds, noteIds, ruleRows] = await Promise.all([
     keys(db.workspaces), keys(db.collections), keys(db.tabs), keys(db.sessions), keys(db.templates),
-    keys(db.tasks), keys(db.notes),
+    keys(db.tasks), keys(db.notes), db.rules.toArray(),
   ]);
 
   let alreadyHere = 0;
@@ -175,16 +184,25 @@ export async function planImport(source: string): Promise<ImportPlan> {
   };
   const collections = fresh(owned(parsed.collections.valid), folderIds);
   const knownFolders = new Set([...folderIds, ...collections.map((row) => row.id)]);
+  const inFolder = (folder: string | null | undefined) => (folder && knownFolders.has(folder) ? folder : null);
+  // A site can only belong to one space, and the one it has now wins.
+  const sites = new Set(ruleRows.map((row) => row.site));
+  const rules = fresh(owned(parsed.rules.valid), new Set(ruleRows.map((row) => row.id))).filter((row) => {
+    if (sites.has(row.site)) { alreadyHere += 1; return false; }
+    sites.add(row.site);
+    return true;
+  });
   return {
     exportedAt: typeof raw.exportedAt === "number" ? raw.exportedAt : null,
     workspaces,
     collections,
     tabs: fresh(owned(parsed.tabs.valid), tabIds).map((row) => ({
-      ...row, collectionId: row.collectionId && knownFolders.has(row.collectionId) ? row.collectionId : null,
+      ...row, collectionId: inFolder(row.collectionId),
     })),
     sessions: fresh(owned(parsed.sessions.valid), sessionIds),
     tasks: fresh(owned(parsed.tasks.valid), taskIds),
     notes: fresh(owned(parsed.notes.valid), noteIds),
+    rules: rules.map((row) => ({ ...row, collectionId: inFolder(row.collectionId) })),
     templates: fresh(parsed.templates.valid, templateIds),
     alreadyHere,
     unreadable,
@@ -193,7 +211,7 @@ export async function planImport(source: string): Promise<ImportPlan> {
 
 /** Adds the planned rows in one transaction: either all of it lands or none. */
 export async function applyImport(plan: ImportPlan): Promise<void> {
-  await db.transaction("rw", [db.workspaces, db.collections, db.tabs, db.sessions, db.templates, db.tasks, db.notes], async () => {
+  await db.transaction("rw", [db.workspaces, db.collections, db.tabs, db.sessions, db.templates, db.tasks, db.notes, db.rules], async () => {
     const lastOrder = (await db.workspaces.toArray()).reduce((max, row) => Math.max(max, row.order), -1);
     await db.workspaces.bulkAdd(plan.workspaces.map((row, index) => ({ ...row, order: lastOrder + 1 + index })));
     await db.collections.bulkAdd(plan.collections);
@@ -201,6 +219,7 @@ export async function applyImport(plan: ImportPlan): Promise<void> {
     await db.sessions.bulkAdd(plan.sessions);
     await db.tasks.bulkAdd(plan.tasks);
     await db.notes.bulkAdd(plan.notes);
+    await db.rules.bulkAdd(plan.rules);
     await db.templates.bulkAdd(plan.templates);
   });
 }
