@@ -1,9 +1,11 @@
 import { db, ensureDatabaseSeeded } from "../src/database/db";
 import { openDashboard } from "../src/services/browser";
 import {
-  adoptNewWindow, autoSnapshot, forgetWindow, reconnectIfNeeded, reconnectWindows, prepareCommand, routeTab, type SpaceCommand,
+  adoptNewWindow, autoSnapshot, forgetWindow, reconnectIfNeeded, reconnectWindows, getSpaceState, prepareCommand, routeTab, type SpaceCommand,
 } from "../src/services/spaces";
 import { dueReminder } from "../src/services/planner";
+import { addUsage, finishFocus, FOCUS_ALARM } from "../src/services/focus";
+import { archiveExpired } from "../src/services/kits";
 import { idleDays } from "../src/services/workspaces";
 
 const TICK = "tabspace-tick";
@@ -26,7 +28,7 @@ export default defineBackground(() => {
   });
 
   browser.runtime.onInstalled.addListener(({ reason }) => {
-    if (reason === "install") void openDashboard();
+    if (reason === "install") void browser.storage.local.set({ welcome: true }).then(() => openDashboard());
   });
   browser.runtime.onStartup.addListener(() => {
     // The browser may still be bringing its own windows back.
@@ -61,7 +63,10 @@ export default defineBackground(() => {
   browser.permissions.onAdded.addListener(listenForClicks);
 
   browser.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name === FOCUS_ALARM) background(endFocus);
     if (alarm.name !== TICK) return;
+    background(archiveExpired);
+    background(countTime);
     background(() => autoSnapshot());
     background(remindAboutIdleLinks);
     background(remindAboutTasks);
@@ -89,6 +94,27 @@ function flash(text: string) {
   const action = browser.action ?? browser.browserAction;
   void action.setBadgeText({ text });
   setTimeout(() => void action.setBadgeText({ text: "" }), 1_800);
+}
+
+async function endFocus() {
+  const focus = await finishFocus();
+  if (!focus || !(await browser.permissions.contains({ permissions: ["notifications"] }))) return;
+  const minutes = Math.round((focus.until - focus.startedAt) / 60_000);
+  await browser.notifications.create({
+    type: "basic", iconUrl: browser.runtime.getURL("/icon/128.png" as "/dashboard.html"),
+    title: "Focus session finished", message: `${minutes} minutes done. Time for a break.`,
+  });
+}
+
+/** Adds the last minute to the space in front, unless the person has stepped away. */
+async function countTime() {
+  const { countTime: wanted = true } = (await browser.storage.local.get("countTime")) as { countTime?: boolean };
+  if (!wanted || (await browser.idle.queryState(120)) !== "active") return;
+  const win = await browser.windows.getLastFocused();
+  if (!win.focused || win.incognito || win.id === undefined) return;
+  const owner = (await getSpaceState()).windows[win.id];
+  const space = owner ? await db.workspaces.get(owner) : undefined;
+  if (space && !space.isPrivate) await addUsage(space.id, "open", 60);
 }
 
 async function remindAboutTasks() {
