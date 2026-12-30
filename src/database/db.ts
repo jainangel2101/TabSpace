@@ -1,16 +1,20 @@
 import Dexie, { type Table } from "dexie";
 import type {
   AppPreferences,
+  Automation,
+  AutomationRun,
   CustomizationProfile,
   LegacySavedSessionV1,
   LegacySavedTabV1,
   LegacyWorkspaceV1,
   Note,
+  ParkedTab,
   SavedSession,
   SavedTab,
   SiteRule,
   TabCollection,
   Task,
+  UsageRow,
   Workspace,
   WorkspaceActivity,
   WorkspaceTemplate,
@@ -38,6 +42,10 @@ export class TabSpaceDatabase extends Dexie {
   tasks!: Table<Task, string>;
   notes!: Table<Note, string>;
   rules!: Table<SiteRule, string>;
+  parked!: Table<ParkedTab, string>;
+  usage!: Table<UsageRow, string>;
+  automations!: Table<Automation, string>;
+  runs!: Table<AutomationRun, string>;
 
   constructor(name = "tabspace-local") {
     super(name);
@@ -98,6 +106,12 @@ export class TabSpaceDatabase extends Dexie {
       notes: "id, workspaceId",
     });
     this.version(4).stores({ rules: "id, workspaceId, site" });
+    this.version(5).stores({
+      parked: "id, workspaceId, wakeAt",
+      usage: "id, day, workspaceId",
+      automations: "id",
+      runs: "id, at",
+    });
   }
 }
 
@@ -117,15 +131,9 @@ export async function ensureDatabaseSeeded(database: TabSpaceDatabase = db): Pro
       database.preferences,
       database.activity,
       async () => {
-        const existingProfiles = await database.customizationProfiles.count();
-        if (existingProfiles === 0) {
-          await database.customizationProfiles.bulkPut(BUILT_IN_PROFILES);
-        }
-
-        const existingTemplates = await database.templates.count();
-        if (existingTemplates === 0) {
-          await database.templates.bulkPut(BUILT_IN_TEMPLATES);
-        }
+        // Written every time so new built-in looks and templates reach existing installs.
+        await database.customizationProfiles.bulkPut(BUILT_IN_PROFILES);
+        await database.templates.bulkPut(BUILT_IN_TEMPLATES);
 
         const existingPrefs = await database.preferences.get("global");
         if (!existingPrefs) {

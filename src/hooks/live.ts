@@ -18,6 +18,30 @@ export function useLive<T>(read: () => Promise<T>, deps: unknown[], initial: T):
   return value;
 }
 
+/** The time, refreshed on an interval while the page is in use. */
+export function useNow(every: number): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), every);
+    return () => clearInterval(timer);
+  }, [every]);
+  return now;
+}
+
+/** A small setting in extension storage, shared live between pages. */
+export function useStored<T>(key: string, initial: T): [T, (value: T) => Promise<void>] {
+  const [value, setValue] = useState(initial);
+  useEffect(() => {
+    void browser.storage.local.get(key).then((saved) => setValue((saved[key] as T | undefined) ?? initial));
+    const listen = (changes: Record<string, { newValue?: unknown }>, area: string) => {
+      if (area === "local" && changes[key]) setValue((changes[key].newValue as T | undefined) ?? initial);
+    };
+    browser.storage.onChanged.addListener(listen);
+    return () => browser.storage.onChanged.removeListener(listen);
+  }, [key]);
+  return [value, (next) => browser.storage.local.set({ [key]: next })];
+}
+
 export function useOpenWindows(): OpenWindow[] {
   const [windows, setWindows] = useState<OpenWindow[]>([]);
   useEffect(() => {
@@ -55,8 +79,12 @@ export function useLook(space: Workspace | null): EffectiveAppearance {
     const root = document.documentElement;
     Object.assign(root.dataset, {
       theme: look.resolvedTheme, corners: look.uiStyle, density: look.density,
+      contrast: look.contrast ?? "normal", surface: look.surfaceStyle, layout: look.layout, tint: look.gradientPreset,
       font: look.fontFamily, motion: look.motion, backdrop: look.backgroundStyle,
     });
+    root.style.setProperty("--text-scale", String(look.textScale ?? 1));
+    root.style.setProperty("--dock-width", `${look.dockWidth ?? 224}px`);
+    root.style.setProperty("--shadow", String(look.shadow ?? 0.3));
     root.style.setProperty("--space", space?.color ?? "#8b9cf6");
   }, [look, space?.color]);
   return look;

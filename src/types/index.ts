@@ -4,7 +4,7 @@ export type DensityMode = "compact" | "comfortable" | "spacious";
 export type SurfaceStyle = "solid" | "glass";
 export type FontFamily = "inter" | "geometric" | "serif" | "mono";
 export type MotionPreference = "normal" | "reduced" | "off";
-export type LayoutMode = "sidebar" | "topbar" | "cards" | "compact";
+export type LayoutMode = "sidebar" | "topbar" | "cards" | "compact" | "focus";
 export type SidebarStyle = "standard" | "compact" | "translucent";
 export type BackgroundStyle = "solid" | "gradient" | "wallpaper";
 export type StartPage = "overview" | "tabs" | "collections";
@@ -45,6 +45,22 @@ export interface AppearanceSettings {
   sidebarStyle: SidebarStyle;
   motion: MotionPreference;
   layout: LayoutMode;
+  textScale?: number; // 0.85 to 1.3
+  dockWidth?: number; // 180 to 340 (px)
+  shadow?: number; // 0 to 1
+  contrast?: "normal" | "high";
+}
+
+export type WidgetKind =
+  | "clock" | "goal" | "focus" | "calendar" | "tasks" | "notes" | "starred" | "recent" | "reading"
+  | "history" | "activity" | "stats" | "text" | "checklist" | "site" | "weather" | "feed";
+
+export interface BoardWidget {
+  id: string;
+  kind: WidgetKind;
+  size: "sm" | "md" | "lg";
+  text?: string;
+  done?: string[];
 }
 
 export type WorkspaceAppearance = Partial<AppearanceSettings>;
@@ -75,6 +91,11 @@ export interface Workspace {
   templateId?: string;
   appearance?: WorkspaceAppearance;
   behavior: WorkspaceBehavior;
+  board?: BoardWidget[];
+  goal?: { text: string; done: boolean; day: string };
+  /** A temporary space is archived, never deleted, at this time. */
+  expiresAt?: number;
+  lock?: { salt: string; hash: string };
   createdAt: number;
   updatedAt: number;
   lastAccessedAt: number;
@@ -169,6 +190,7 @@ export interface WorkspaceTemplate {
   isBuiltIn: boolean;
   defaultCollections: string[];
   starterLinks: TemplateStarterLink[];
+  starterTasks?: string[];
   appearance?: WorkspaceAppearance;
   behavior?: Partial<WorkspaceBehavior>;
   createdAt: number;
@@ -231,6 +253,10 @@ export interface Task {
   due: string | null;
   important: boolean;
   url?: string;
+  /** Set once work has begun; the board shows it under Doing. */
+  startedAt?: number | null;
+  repeat?: "daily" | "weekly" | "monthly" | null;
+  steps?: Array<{ text: string; done: boolean }>;
   doneAt: number | null;
   createdAt: number;
   updatedAt: number;
@@ -240,9 +266,46 @@ export interface Note {
   id: string;
   workspaceId: string;
   body: string;
+  tags?: string[];
+  isPinned?: boolean;
   createdAt: number;
   updatedAt: number;
 }
+
+/** A tab put away for now. It isn't on the shelf and leaves when reopened. */
+export interface ParkedTab {
+  id: string;
+  workspaceId: string;
+  title: string;
+  url: string;
+  favicon?: string;
+  parkedAt: number;
+  wakeAt: number | null;
+}
+
+export type UsageKind = "open" | "focus";
+export interface UsageRow { id: string; day: string; workspaceId: string; kind: UsageKind; seconds: number }
+
+export type AutomationTrigger = "page-opened" | "page-kept" | "space-entered" | "tab-parked-days";
+export type AutomationAction = "suggest-space" | "tag" | "keep" | "read-later" | "add-task" | "open-links" | "remind";
+export interface Automation {
+  id: string;
+  name: string;
+  enabled: boolean;
+  trigger: AutomationTrigger;
+  /** For page triggers: every filled-in condition must match. */
+  site?: string;
+  titleHas?: string;
+  /** The space it applies to, or null for any. */
+  inSpace: string | null;
+  days?: number;
+  action: AutomationAction;
+  /** The space acted on, or null for the one the page is in. */
+  toSpace: string | null;
+  text?: string;
+  createdAt: number;
+}
+export interface AutomationRun { id: string; automationId: string; name: string; summary: string; failed: boolean; at: number }
 
 /** A site that belongs to a space. */
 export interface SiteRule {
@@ -257,7 +320,7 @@ export interface SiteRule {
 
 export interface TabSpaceBackupEnvelope {
   format: "tabspace-backup";
-  schemaVersion: 4;
+  schemaVersion: 5;
   exportedAt: number;
   workspaces: Workspace[];
   collections: TabCollection[];
@@ -266,6 +329,9 @@ export interface TabSpaceBackupEnvelope {
   tasks: Task[];
   notes: Note[];
   rules: SiteRule[];
+  parked: ParkedTab[];
+  usage: UsageRow[];
+  automations: Automation[];
   templates: WorkspaceTemplate[];
   customizationProfiles: CustomizationProfile[];
   preferences: AppPreferences | null;

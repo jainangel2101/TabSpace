@@ -1,16 +1,20 @@
 import { defineConfig } from "wxt";
 import tailwindcss from "@tailwindcss/vite";
 
+const SITES = ["https://*/*", "http://*/*"];
+
 export default defineConfig({
   modules: ["@wxt-dev/module-react"],
   vite: () => ({
     plugins: [tailwindcss()],
   }),
-  manifest: {
+  manifest: ({ manifestVersion }) => ({
     name: "TabSpace",
     description: "Give every part of your life its own browser windows, links and history.",
-    permissions: ["tabs", "storage", "alarms"],
-    optional_permissions: ["notifications", "bookmarks"],
+    permissions: ["tabs", "storage", "alarms", "idle"],
+    // Version 2 manifests list optional sites together with the permissions.
+    optional_permissions: ["notifications", "bookmarks", ...(manifestVersion === 2 ? SITES : [])],
+    ...(manifestVersion === 3 && { optional_host_permissions: SITES }),
     commands: {
       "open-palette": {
         suggested_key: { default: "Alt+Shift+K" },
@@ -31,5 +35,5 @@ export default defineConfig({
         strict_min_version: "128.0",
       },
     },
-  },
+  }),
 });
