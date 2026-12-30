@@ -8,7 +8,7 @@ export function ImportDialog({ plan, onClose, onDone }: { plan: ImportPlan; onCl
   const [error, setError] = useState("");
   const rows: Array<[number, string]> = [
     [plan.workspaces.length, "space"], [plan.tabs.length, "link"], [plan.collections.length, "folder"],
-    [plan.tasks.length, "task"], [plan.notes.length, "note"], [plan.rules.length, "site rule"], [plan.sessions.length, "snapshot"], [plan.templates.length, "template"],
+    [plan.tasks.length, "task"], [plan.notes.length, "note"], [plan.rules.length, "site rule"], [plan.parked.length, "parked tab"], [plan.automations.length, "automation"], [plan.sessions.length, "snapshot"], [plan.templates.length, "template"],
   ];
   const adding = rows.filter(([count]) => count);
 

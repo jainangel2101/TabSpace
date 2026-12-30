@@ -2,7 +2,7 @@ import { MoreHorizontal, Palette as PaletteIcon, Search, Trash2 } from "lucide-r
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { db, ensureDatabaseSeeded } from "../database/db";
 import { savedUrlKey } from "../database/defaults";
-import { useLive, useLook, useOpenWindows, useSpaceState } from "../hooks/live";
+import { useLive, useLook, useOpenWindows, useSpaceState, useStored } from "../hooks/live";
 import { planImport, type ImportPlan } from "../services/backup";
 import { closeTabs, focusTab, openLink, openTabsIn, type OpenTab } from "../services/browser";
 import type { SearchItem } from "../services/search";
@@ -12,12 +12,14 @@ import { planTidy, type TidyPlan } from "../services/tidy";
 import { send } from "../services/spaces";
 import {
   archiveWorkspace, assignTabCollection, deleteWorkspace, duplicateWorkspace, exportWorkspaceBackup, getWorkspaceTabs,
-  listCollections, markTabOpened, readLater, reorderWorkspaces, saveTabs, saveWorkspaceAsTemplate, sortWorkspaces, unarchiveWorkspace,
+  listCollections, markTabOpened, nestSpaces, readLater, reorderWorkspaces, saveTabs, saveWorkspaceAsTemplate, sortWorkspaces, unarchiveWorkspace,
 } from "../services/workspaces";
 import type { Note, SavedSession, SavedTab, TabCollection, Task, Workspace, WorkspaceTemplate } from "../types";
+import { Board } from "./Board";
 import { Dock } from "./Dock";
 import type { Dragged } from "./drag";
 import { momentLabel, momentPhrase, plural } from "./format";
+import { Home } from "./Home";
 import { ImportDialog } from "./ImportDialog";
 import { LinkImportDialog } from "./LinkImportDialog";
 import { Palette } from "./Palette";
@@ -29,6 +31,9 @@ import { Studio } from "./Studio";
 import { TidyDialog } from "./TidyDialog";
 import { Timeline } from "./Timeline";
 
+import { Welcome } from "./Welcome";
+
+type Page = "home" | "today";
 interface Toast { text: string; undo?: () => unknown; isError?: boolean }
 
 export function App({ narrow = false }: { narrow?: boolean }) {
@@ -36,7 +41,9 @@ export function App({ narrow = false }: { narrow?: boolean }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [momentId, setMomentId] = useState<string | null>(null);
   const [dialog, setDialog] = useState<"create" | "edit" | "search" | "links" | null>(null);
-  const [today, setToday] = useState(false);
+  const [page, setPage] = useState<Page | null>(null);
+  const [startWith, setStartWith] = useState<string>();
+  const [welcome, setWelcome] = useStored("welcome", false);
   const [noteId, setNoteId] = useState<string | null>(null);
   const [studio, setStudio] = useState(false);
   const [plan, setPlan] = useState<ImportPlan | null>(null);
@@ -58,7 +65,7 @@ export function App({ narrow = false }: { narrow?: boolean }) {
   }, [toast]);
 
   const all = useLive(() => db.workspaces.toArray().then(sortWorkspaces), [ready], [] as Workspace[]);
-  const spaces = useMemo(() => all.filter((space) => !space.isArchived), [all]);
+  const spaces = useMemo(() => nestSpaces(all.filter((space) => !space.isArchived)), [all]);
   const archived = useMemo(() => all.filter((space) => space.isArchived), [all]);
   const templates = useLive(() => db.templates.toArray(), [ready], [] as WorkspaceTemplate[]);
   const windows = useOpenWindows();
@@ -78,6 +85,8 @@ export function App({ narrow = false }: { narrow?: boolean }) {
 
   const queued = useLive(() => db.tabs.filter((link) => Boolean(link.queuedAt)).toArray(), [ready], [] as SavedTab[]);
   const queue = queued.filter((link) => openSpaces.some((item) => item.id === link.workspaceId)).sort((a, b) => a.queuedAt! - b.queuedAt!);
+
+  const allLinks = useLive(() => (page === "home" ? db.tabs.toArray() : Promise.resolve([])), [page], [] as SavedTab[]);
 
   const owners = useMemo(() => new Set(all.map((item) => item.id)), [all]);
   const mine = windows.filter((win) => state.windows[win.id] === id);
@@ -104,7 +113,7 @@ export function App({ narrow = false }: { narrow?: boolean }) {
       if (hash !== "#search" && hash !== "#today") return;
       history.replaceState(null, "", location.pathname);
       if (hash === "#search") setDialog("search");
-      else { setMomentId(null); setToday(true); }
+      else { setMomentId(null); setPage("today"); }
     };
     const onKey = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "k") {
@@ -118,7 +127,8 @@ export function App({ narrow = false }: { narrow?: boolean }) {
     return () => { removeEventListener("hashchange", onHash); removeEventListener("keydown", onKey); };
   }, []);
 
-  const select = (next: string) => { setSelectedId(next); setMomentId(null); setToday(false); setNoteId(null); };
+  const select = (next: string) => { setSelectedId(next); setMomentId(null); setPage(null); setNoteId(null); };
+  const create = (templateId?: string) => { setStartWith(templateId); setDialog("create"); };
   const switchTo = (next: string) => {
     select(next);
     send({ type: "enter", spaceId: next }).catch(fail);
@@ -204,11 +214,12 @@ export function App({ narrow = false }: { narrow?: boolean }) {
       ["Keep all open tabs", () => keep(openTabs)],
       ["Take snapshot", snapshot],
       ["Write a note", writeNote],
-      ["Show today's tasks", () => setToday(true)],
-      ["Show what to read later", () => setToday(true)],
+      ["Show today's tasks", () => setPage("today")],
+      ["Show all spaces", () => setPage("home")],
+      ["Show what to read later", () => setPage("today")],
       ["Tidy up this space", openTidy],
       ["Import bookmarks and links", () => setDialog("links")],
-      ["New space", () => setDialog("create")],
+      ["New space", () => create()],
       ["Customise this space", () => setStudio(true)],
       ["Export backup", exportBackup],
       ["Import backup", () => filePicker.current?.click()],
@@ -248,14 +259,14 @@ export function App({ narrow = false }: { narrow?: boolean }) {
   if (!ready || !all.length) {
     return (
       <main className="blank">
-        {ready && <><h1>No spaces yet</h1><button type="button" className="button primary" onClick={() => setDialog("create")}>Create your first space</button></>}
-        {dialog === "create" && <SpaceDialog templates={templates} onClose={() => setDialog(null)} onSaved={(made) => select(made.id)} />}
+        {ready && <><h1>No spaces yet</h1><button type="button" className="button primary" onClick={() => create()}>Create your first space</button></>}
+        {dialog === "create" && <SpaceDialog templates={templates} spaces={all} onClose={() => setDialog(null)} onSaved={(made) => select(made.id)} />}
       </main>
     );
   }
 
   return (
-    <div className={`app ${narrow ? "is-narrow" : ""} ${look.layout === "topbar" && !narrow ? "is-top" : ""}`}>
+    <div className={`app ${narrow ? "is-narrow" : ""} ${look.layout === "topbar" && !narrow ? "is-top" : ""} ${narrow ? "" : `is-${look.layout}`}`}>
       {look.backgroundStyle === "wallpaper" && look.wallpaperDataUrl && (
         <div className="wallpaper" aria-hidden="true">
           <img src={look.wallpaperDataUrl} alt="" style={{ filter: `blur(${look.wallpaperBlur}px)` }} />
@@ -268,17 +279,24 @@ export function App({ narrow = false }: { narrow?: boolean }) {
         openCounts={openCounts}
         currentId={state.current}
         todayCount={todayTasks.filter((task) => isDue(task)).length}
-        todayOpen={today}
-        onToday={() => { setMomentId(null); setToday(true); }}
+        page={page}
+        onHome={() => { setMomentId(null); setPage("home"); }}
+        onToday={() => { setMomentId(null); setPage("today"); }}
         onSelect={select}
         onSwitch={switchTo}
-        onCreate={() => setDialog("create")}
+        onCreate={() => create()}
         onDropItem={(target, item) => void keep([item], target)}
         onReorder={(ids) => void reorderWorkspaces(ids).catch(fail)}
       />
 
       <main className="stage">
         <header className="bar">
+          {look.layout === "focus" && !narrow && (
+            <select className="focus-switch" aria-label="Space" value={page ? "" : id} onChange={(event) => select(event.target.value)}>
+              {page && <option value="">Choose a space</option>}
+              {spaces.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+          )}
           <button type="button" className="search-button" onClick={() => setDialog("search")}>
             <Search size={16} /> <span>Search everything</span> <kbd>{/Mac/.test(navigator.platform) ? "⌘K" : "Ctrl K"}</kbd>
           </button>
@@ -305,7 +323,9 @@ export function App({ narrow = false }: { narrow?: boolean }) {
           </div>
         </header>
 
-        {today ? (
+        {page === "home" ? (
+          <Home spaces={spaces} archived={archived} templates={templates} tasks={allTasks} links={allLinks} openCounts={openCounts} onSelect={select} onSwitch={switchTo} onRestore={(target) => void unarchiveWorkspace(target).then(() => select(target), fail)} onCreate={create} onError={fail} />
+        ) : page === "today" ? (
           <Today spaces={openSpaces} tasks={todayTasks} queue={queue} onError={fail} onSelect={select} onRemoveTask={(task) => void removeTask(task)} />
         ) : space ? (
           <>
@@ -341,6 +361,7 @@ export function App({ narrow = false }: { narrow?: boolean }) {
               <StagePast session={moment} open={openTabs} onReopen={(ids) => reopen(moment, ids)} />
             ) : (
               <>
+                <Board data={{ space, links, tasks, notes, sessions, openCount: openTabs.length, onOpenNote: setNoteId, onMoment: setMomentId, onError: fail }} />
                 {!mine.length && (
                   <p className="hint">
                     {space.name} isn't open. Switching {sessions.length && space.behavior.startupBehavior === "restore-last" ? "brings back its last session" : "opens its own window"} and tucks the other spaces away. Nothing gets closed.
@@ -367,11 +388,11 @@ export function App({ narrow = false }: { narrow?: boolean }) {
         )}
       </main>
 
-      {space && !today && <Timeline sessions={sessions} momentId={moment?.id ?? null} openCount={openTabs.length} onScrub={setMomentId} onSnapshot={() => void snapshot()} />}
+      {space && !page && <Timeline sessions={sessions} momentId={moment?.id ?? null} openCount={openTabs.length} onScrub={setMomentId} onSnapshot={() => void snapshot()} />}
       {studio && space && <Studio space={space} look={look} onClose={() => setStudio(false)} onError={fail} />}
 
       {(dialog === "create" || dialog === "edit") && (
-        <SpaceDialog space={dialog === "edit" ? space ?? undefined : undefined} templates={templates} onClose={() => setDialog(null)} onSaved={(saved) => select(saved.id)} />
+        <SpaceDialog space={dialog === "edit" ? space ?? undefined : undefined} templates={templates} spaces={spaces} startWith={startWith} onClose={() => setDialog(null)} onSaved={(saved) => select(saved.id)} />
       )}
       {dialog === "search" && <Palette load={loadSearch} onClose={() => setDialog(null)} />}
       {tidy && space && <TidyDialog space={space} plan={tidy} onClose={() => setTidy(null)} onTidy={(tabs, gone) => void tidyUp(tabs, gone)} />}
@@ -386,6 +407,7 @@ export function App({ narrow = false }: { narrow?: boolean }) {
           }}
         />
       )}
+      {welcome && !narrow && !dialog && <Welcome inUse={new Set(Object.values(state.windows))} onClose={() => void setWelcome(false)} onReady={select} />}
       {plan && <ImportDialog plan={plan} onClose={() => setPlan(null)} onDone={(text) => setToast({ text })} />}
       <input ref={filePicker} type="file" hidden accept="application/json,.json" data-testid="import-file" onChange={(event) => {
         const chosen = event.target.files?.[0];
