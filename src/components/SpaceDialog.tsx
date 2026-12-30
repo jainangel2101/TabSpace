@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { readFileAsDataUrl } from "../services/customization";
 import { ACCENT_PRESETS, ICON_OPTIONS } from "../database/defaults";
 import { createWorkspace, updateWorkspace } from "../services/workspaces";
 import type { Workspace, WorkspaceTemplate } from "../types";
@@ -8,19 +9,29 @@ import { WorkspaceIcon } from "./WorkspaceIcon";
 interface Props {
   space?: Workspace;
   templates: WorkspaceTemplate[];
+  spaces: Workspace[];
+  startWith?: string;
   onClose: () => void;
   onSaved: (space: Workspace) => void;
 }
 
 export const SPACE_COLORS = ["#f0657a", "#f08a3c", "#e0b02e", "#58b368", "#22a6a1", "#3f8ff0", "#7a6cf0", "#c766d9", ...ACCENT_PRESETS.slice(-1).map((preset) => preset.value)];
 
-export function SpaceDialog({ space, templates, onClose, onSaved }: Props) {
-  const [name, setName] = useState(space?.name ?? "");
-  const [description, setDescription] = useState(space?.description ?? "");
-  const [color, setColor] = useState(space?.color ?? SPACE_COLORS[5]);
-  const [icon, setIcon] = useState(space?.icon ?? "folder");
+export function SpaceDialog({ space, templates, spaces, startWith, onClose, onSaved }: Props) {
+  const first = templates.find((item) => item.id === startWith);
+  const [name, setName] = useState(space?.name ?? first?.name ?? "");
+  const [description, setDescription] = useState(space?.description ?? first?.description ?? "");
+  const [color, setColor] = useState(space?.color ?? first?.color ?? SPACE_COLORS[5]);
+  const [icon, setIcon] = useState(space?.icon ?? first?.icon ?? "folder");
   const [isPrivate, setPrivate] = useState(space?.isPrivate ?? false);
-  const [templateId, setTemplateId] = useState("");
+  const [templateId, setTemplateId] = useState(first?.id ?? "");
+  const [parentId, setParentId] = useState(space?.parentId ?? "");
+  const [cover, setCover] = useState(space?.coverImage);
+  const [keepFor, setKeepFor] = useState(space?.expiresAt ? "same" : "");
+  const file = useRef<HTMLInputElement>(null);
+  // One level deep: a space with its own sub-spaces can't go inside another.
+  const parents = spaces.filter((item) => !item.parentId && item.id !== space?.id);
+  const hasChildren = Boolean(space && spaces.some((item) => item.parentId === space.id));
   const [error, setError] = useState("");
 
   function pickTemplate(id: string) {
@@ -34,7 +45,8 @@ export function SpaceDialog({ space, templates, onClose, onSaved }: Props) {
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    const fields = { name, description: description.trim(), color, icon, isPrivate };
+    const expiresAt = keepFor === "same" ? space?.expiresAt : keepFor ? Date.now() + Number(keepFor) * 86_400_000 : undefined;
+    const fields = { name, description: description.trim(), color, icon, isPrivate, parentId: parentId || null, coverImage: cover, expiresAt };
     try {
       onSaved(space ? await updateWorkspace(space.id, fields) : await createWorkspace({ ...fields, templateId: templateId || undefined }));
       onClose();
@@ -67,6 +79,31 @@ export function SpaceDialog({ space, templates, onClose, onSaved }: Props) {
               </button>
             ))}
           </div>
+        </fieldset>
+        {parents.length > 0 && !hasChildren && (
+          <label>Inside
+            <select value={parentId} onChange={(event) => setParentId(event.target.value)}>
+              <option value="">On its own</option>
+              {parents.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+          </label>
+        )}
+        <label>Keep it
+          <select value={keepFor} onChange={(event) => setKeepFor(event.target.value)}>
+            <option value="">Until I archive it</option>
+            {space?.expiresAt && <option value="same">Until {new Date(space.expiresAt).toLocaleDateString()}</option>}
+            <option value="1">For a day</option><option value="7">For a week</option><option value="30">For a month</option>
+          </select>
+          {keepFor && <small>Then it archives itself. Nothing is deleted.</small>}
+        </label>
+        <fieldset>
+          <legend>Cover picture</legend>
+          {cover && <img className="cover-preview" src={cover} alt="" />}
+          <div className="choices">
+            <button type="button" className="button small" onClick={() => file.current?.click()}>{cover ? "Change" : "Choose a picture"}</button>
+            {cover && <button type="button" className="button small" onClick={() => setCover(undefined)}>Remove</button>}
+          </div>
+          <input ref={file} type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif" data-testid="cover-file" onChange={(event) => { const chosen = event.target.files?.[0]; event.target.value = ""; if (chosen) readFileAsDataUrl(chosen).then(setCover, (problem: Error) => setError(problem.message)); }} />
         </fieldset>
         <label className="check">
           <input type="checkbox" checked={isPrivate} onChange={(event) => setPrivate(event.target.checked)} />

@@ -27,6 +27,8 @@ export interface CreateWorkspaceInput {
   parentId?: string | null;
   templateId?: string;
   isPrivate?: boolean;
+  coverImage?: string;
+  expiresAt?: number;
 }
 
 export function sortWorkspaces(workspaces: Workspace[]): Workspace[] {
@@ -36,6 +38,13 @@ export function sortWorkspaces(workspaces: Workspace[]): Workspace[] {
     if (a.order !== b.order) return a.order - b.order;
     return b.updatedAt - a.updatedAt;
   });
+}
+
+/** Sub-spaces sit right after the space they belong to. */
+export function nestSpaces(sorted: Workspace[]): Workspace[] {
+  const ids = new Set(sorted.map((space) => space.id));
+  const isTop = (space: Workspace) => !space.parentId || !ids.has(space.parentId);
+  return sorted.filter(isTop).flatMap((space) => [space, ...sorted.filter((child) => child.parentId === space.id && !isTop(child))]);
 }
 
 export function findDuplicateTabs(tabs: SavedTab[]): DuplicateGroup[] {
@@ -114,6 +123,8 @@ export async function createWorkspace(
     isPinned: false,
     isArchived: false,
     isPrivate: Boolean(normalized.isPrivate),
+    coverImage: normalized.coverImage,
+    expiresAt: normalized.expiresAt,
     templateId: template?.id,
     appearance: template?.appearance ? { ...template.appearance } : undefined,
     behavior: cloneBehavior(template?.behavior),
@@ -124,10 +135,7 @@ export async function createWorkspace(
 
   await db.transaction(
     "rw",
-    db.workspaces,
-    db.collections,
-    db.tabs,
-    db.activity,
+    [db.workspaces, db.collections, db.tabs, db.activity, db.tasks],
     async () => {
       await db.workspaces.add(workspace);
 
@@ -171,6 +179,10 @@ export async function createWorkspace(
         if (starterTabs.length) {
           await db.tabs.bulkAdd(starterTabs);
         }
+        await db.tasks.bulkAdd((template.starterTasks ?? []).map((title, index) => ({
+          id: crypto.randomUUID(), workspaceId: workspace.id, title, due: null, important: false, doneAt: null,
+          createdAt: now + index, updatedAt: now,
+        })));
       }
 
       await logActivity(
@@ -201,6 +213,7 @@ export async function updateWorkspace(
       | "isFavorite"
       | "isPinned"
       | "isPrivate"
+      | "expiresAt"
     >
   > & { behavior?: Partial<WorkspaceBehavior> },
 ): Promise<Workspace> {
@@ -376,7 +389,7 @@ export async function touchWorkspaceAccess(id: string): Promise<void> {
 export async function deleteWorkspace(id: string): Promise<void> {
   await db.transaction(
     "rw",
-    [db.workspaces, db.collections, db.tabs, db.sessions, db.activity, db.tasks, db.notes, db.rules],
+    [db.workspaces, db.collections, db.tabs, db.sessions, db.activity, db.tasks, db.notes, db.rules, db.parked, db.usage, db.automations],
     async () => {
       // Re-parent child sub-workspaces instead of silently destroying them.
       await db.workspaces.where("parentId").equals(id).modify({ parentId: null });
@@ -388,6 +401,9 @@ export async function deleteWorkspace(id: string): Promise<void> {
       await db.tasks.where("workspaceId").equals(id).delete();
       await db.notes.where("workspaceId").equals(id).delete();
       await db.rules.where("workspaceId").equals(id).delete();
+      await db.parked.where("workspaceId").equals(id).delete();
+      await db.usage.where("workspaceId").equals(id).delete();
+      await db.automations.filter((row) => row.inSpace === id || row.toSpace === id).delete();
     },
   );
 }
@@ -620,6 +636,9 @@ export async function exportWorkspaceBackup(): Promise<TabSpaceBackupEnvelope> {
     tasks,
     notes,
     rules,
+    parked,
+    usage,
+    automations,
   ] = await Promise.all([
     db.workspaces.toArray(),
     db.collections.toArray(),
@@ -632,11 +651,14 @@ export async function exportWorkspaceBackup(): Promise<TabSpaceBackupEnvelope> {
     db.tasks.toArray(),
     db.notes.toArray(),
     db.rules.toArray(),
+    db.parked.toArray(),
+    db.usage.toArray(),
+    db.automations.toArray(),
   ]);
 
   return {
     format: "tabspace-backup",
-    schemaVersion: 4,
+    schemaVersion: 5,
     exportedAt: Date.now(),
     workspaces,
     collections,
@@ -645,6 +667,9 @@ export async function exportWorkspaceBackup(): Promise<TabSpaceBackupEnvelope> {
     tasks,
     notes,
     rules,
+    parked,
+    usage,
+    automations,
     templates,
     customizationProfiles,
     preferences: preferences ?? null,
