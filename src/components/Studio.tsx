@@ -1,11 +1,13 @@
 import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { db } from "../database/db";
-import { BUILT_IN_PROFILES } from "../database/defaults";
+import { useLive } from "../hooks/live";
+import { lookFile, pickLook, readLookFile, saveLook } from "../services/looks";
+import { saveFile } from "../services/files";
 import { isSupportedUrl } from "../services/browser";
-import { clearWorkspaceAppearance, readFileAsDataUrl, updatePreferences, updateWorkspaceAppearance, validateWallpaperFile } from "../services/customization";
+import { clearWorkspaceAppearance, getPreferences, readFileAsDataUrl, updatePreferences, updateWorkspaceAppearance, validateWallpaperFile } from "../services/customization";
 import { updateWorkspace } from "../services/workspaces";
-import type { AppearanceSettings, EffectiveAppearance, Workspace, WorkspaceBehavior } from "../types";
+import type { AppPreferences, AppearanceSettings, CustomizationProfile, EffectiveAppearance, Workspace, WorkspaceBehavior } from "../types";
 import { SiteRules } from "./SiteRules";
 import { ColorPicker } from "./SpaceDialog";
 
@@ -31,15 +33,28 @@ function Segments<T extends string>({ label, value, options, onChange }: { label
   );
 }
 
+/** Saves when the handle is let go, so one drag is one change. */
+function Slider({ label, value, onChange, ...range }: { label: string; value: number; min: number; max: number; step: number; onChange: (value: number) => void }) {
+  const [now, setNow] = useState(value);
+  useEffect(() => setNow(value), [value]);
+  const commit = () => { if (now !== value) onChange(now); };
+  return <label>{label}<input type="range" {...range} value={now} onChange={(event) => setNow(Number(event.target.value))} onPointerUp={commit} onKeyUp={commit} onBlur={commit} /></label>;
+}
+
 /** Changes apply as you make them: the page behind is the preview. */
 export function Studio({ space, look, onClose, onError }: Props) {
   const [everywhere, setEverywhere] = useState(false);
+  const looks = useLive(() => db.customizationProfiles.toArray(), [], [] as CustomizationProfile[]);
+  const [undo, setUndo] = useState<Array<{ space?: Workspace["appearance"]; shared: AppPreferences }>>([]);
+  const lookPicker = useRef<HTMLInputElement>(null);
   const [urls, setUrls] = useState(space.behavior.defaultUrls.join("\n"));
   const file = useRef<HTMLInputElement>(null);
   useEffect(() => setUrls(space.behavior.defaultUrls.join("\n")), [space.id]);
 
   async function apply(patch: Partial<AppearanceSettings>) {
     try {
+      const before = { space: (await db.workspaces.get(space.id))?.appearance, shared: await getPreferences() };
+      setUndo((steps) => [...steps.slice(-29), before]);
       if (everywhere) {
         await updatePreferences(patch);
         // This space should show the shared choice too.
@@ -48,6 +63,15 @@ export function Studio({ space, look, onClose, onError }: Props) {
         });
       } else await updateWorkspaceAppearance(space.id, patch);
       if (patch.layout && space.behavior.defaultLayout !== "inherit") await behave({ defaultLayout: "inherit" });
+    } catch (error) { onError(error); }
+  }
+  async function stepBack() {
+    const last = undo.at(-1);
+    if (!last) return;
+    setUndo(undo.slice(0, -1));
+    try {
+      await db.preferences.put(last.shared);
+      await db.workspaces.update(space.id, { appearance: last.space });
     } catch (error) { onError(error); }
   }
   const behave = (patch: Partial<WorkspaceBehavior>) => updateWorkspace(space.id, { behavior: patch }).then(() => undefined, onError);
@@ -64,6 +88,7 @@ export function Studio({ space, look, onClose, onError }: Props) {
     <aside className="studio" aria-label="Customise">
       <header>
         <h2>Customise</h2>
+        {undo.length > 0 && <button type="button" className="button small" onClick={() => void stepBack()}>Undo change</button>}
         <button type="button" className="icon-button" aria-label="Close" onClick={onClose}><X size={18} /></button>
       </header>
       <div className="form">
@@ -73,13 +98,17 @@ export function Studio({ space, look, onClose, onError }: Props) {
         <fieldset>
           <legend>Ready-made looks</legend>
           <div className="segments">
-            {BUILT_IN_PROFILES.map(({ id, name, settings }) => (
-              <button key={id} type="button" onClick={() => {
-                const { themeMode, fontFamily, uiStyle, density, motion, layout } = settings;
-                void apply({ themeMode, fontFamily, uiStyle, density, motion, layout, backgroundStyle: settings.backgroundStyle });
-              }}>{name}</button>
+            {looks.map(({ id, name, settings }) => (
+              <button key={id} type="button" onClick={() => void apply({ textScale: 1, dockWidth: 224, shadow: 0.3, contrast: "normal", ...pickLook(settings) })}>{name}</button>
             ))}
           </div>
+          <div className="look-tools">
+            <button type="button" className="show-all" onClick={() => { const name = prompt("Name this look"); if (name) saveLook(name, look).catch(onError); }}>Save this look</button>
+            <button type="button" className="show-all" onClick={() => lookPicker.current?.click()}>Import a look</button>
+            <button type="button" className="show-all" onClick={() => saveFile(`${space.name}-look.json`, lookFile({ name: `${space.name} look`, settings: look }), "application/json")}>Export this look</button>
+            {looks.filter((item) => !item.isBuiltIn).map((item) => <button key={item.id} type="button" className="show-all" onClick={() => { if (confirm(`Delete the look ${item.name}?`)) void db.customizationProfiles.delete(item.id); }}>Delete {item.name}</button>)}
+          </div>
+          <input ref={lookPicker} type="file" hidden accept="application/json,.json" data-testid="look-file" onChange={(event) => { const chosen = event.target.files?.[0]; event.target.value = ""; if (chosen) chosen.text().then((text) => readLookFile(text, look)).then((saved) => apply(pickLook(saved.settings))).catch(onError); }} />
         </fieldset>
         <Segments label="Brightness" value={look.themeMode} options={[["dark", "Dark"], ["light", "Light"], ["system", "Match device"]]} onChange={(themeMode) => void apply({ themeMode })} />
         <Segments label="Backdrop" value={look.backgroundStyle} options={[["solid", "Plain"], ["gradient", "Glow"], ["wallpaper", "Picture"]]} onChange={(backgroundStyle) => {
@@ -87,6 +116,7 @@ export function Studio({ space, look, onClose, onError }: Props) {
           else void apply({ backgroundStyle });
         }} />
         <input ref={file} type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif" onChange={(event) => { void chooseWallpaper(event.target.files?.[0]); event.target.value = ""; }} />
+        {look.backgroundStyle === "gradient" && <Segments label="Glow" value={look.gradientPreset} options={[["aurora", "Aurora"], ["dusk", "Dusk"], ["ocean", "Ocean"], ["ember", "Ember"]]} onChange={(gradientPreset) => void apply({ gradientPreset })} />}
         {look.backgroundStyle === "wallpaper" && (
           <>
             <button type="button" className="button small" onClick={() => file.current?.click()}>Choose another picture</button>
@@ -97,7 +127,12 @@ export function Studio({ space, look, onClose, onError }: Props) {
         <Segments label="Lettering" value={look.fontFamily} options={[["inter", "TabSpace"], ["geometric", "Device"], ["serif", "Serif"], ["mono", "Mono"]]} onChange={(fontFamily) => void apply({ fontFamily })} />
         <Segments label="Corners" value={look.uiStyle} options={[["sharp", "Sharp"], ["minimal", "Soft"], ["rounded", "Round"]]} onChange={(uiStyle) => void apply({ uiStyle })} />
         <Segments label="Spacing" value={look.density} options={[["compact", "Tight"], ["comfortable", "Regular"], ["spacious", "Airy"]]} onChange={(density) => void apply({ density })} />
-        <Segments label="Spaces" value={look.layout === "topbar" ? "topbar" : "sidebar"} options={[["sidebar", "On the side"], ["topbar", "Along the top"]]} onChange={(layout) => void apply({ layout })} />
+        <Segments label="Panels" value={look.surfaceStyle} options={[["solid", "Solid"], ["glass", "Glass"]]} onChange={(surfaceStyle) => void apply({ surfaceStyle })} />
+        <Segments label="Contrast" value={look.contrast ?? "normal"} options={[["normal", "Normal"], ["high", "High"]]} onChange={(contrast) => void apply({ contrast })} />
+        <Slider label="Text size" min={0.85} max={1.3} step={0.05} value={look.textScale ?? 1} onChange={(textScale) => void apply({ textScale })} />
+        <Slider label="Shadows" min={0} max={1} step={0.1} value={look.shadow ?? 0.3} onChange={(shadow) => void apply({ shadow })} />
+        <Segments label="Spaces" value={look.layout} options={[["sidebar", "On the side"], ["topbar", "Along the top"], ["cards", "Cards"], ["compact", "Icons only"], ["focus", "Hidden"]]} onChange={(layout) => void apply({ layout })} />
+        {(look.layout === "sidebar" || look.layout === "cards") && <Slider label="Width of the list" min={180} max={340} step={10} value={look.dockWidth ?? 224} onChange={(dockWidth) => void apply({ dockWidth })} />}
         <Segments label="Motion" value={look.motion} options={[["normal", "Full"], ["reduced", "Less"], ["off", "None"]]} onChange={(motion) => void apply({ motion })} />
 
         {look.hasWorkspaceOverride && (

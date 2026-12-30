@@ -62,6 +62,10 @@ export function resolveEffectiveAppearance(
       wsOverride.sidebarStyle ?? preferences.sidebarStyle ?? DEFAULT_APPEARANCE.sidebarStyle,
     motion: wsOverride.motion ?? preferences.motion ?? DEFAULT_APPEARANCE.motion,
     layout: resolveEffectiveLayout(preferences, workspace),
+    textScale: wsOverride.textScale ?? preferences.textScale ?? 1,
+    dockWidth: wsOverride.dockWidth ?? preferences.dockWidth ?? 224,
+    shadow: wsOverride.shadow ?? preferences.shadow ?? 0.3,
+    contrast: wsOverride.contrast ?? preferences.contrast ?? "normal",
   };
 
   const resolvedTheme: "dark" | "light" =
