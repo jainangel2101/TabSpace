@@ -11,11 +11,11 @@ TabSpace is a browser extension that gives every part of your life its own windo
 
 [Download](#download) | [What it does](#what-it-does) | [Get started](#get-started) | [Privacy](#privacy-and-permissions) | [How it is built](#how-it-is-built)
 
-> **Latest update, 29 December 2026**
+> **Latest update, 30 December 2026**
 >
-> - Read later sets a tab aside and keeps it in a queue.
-> - Links come in from bookmarks, files and pasted lists.
-> - Sites can belong to a space, and Tidy up finds repeats and idle links.
+> - Each space has a dashboard with widgets and a focus timer.
+> - All spaces shows every space on one page.
+> - Looks can be saved, shared and reused, and new spaces can start from a ready-made setup.
 
 ## What it does
 
@@ -31,6 +31,8 @@ TabSpace is a browser extension that gives every part of your life its own windo
 | **Spaces** | Each has its own browser windows, colour, look and behaviour. After a restart, windows are matched back to their space. |
 | **Shelf** | Keep links in folders. Keeping never replaces what is there and skips links you already have. Drag tabs onto a folder or another space. |
 | **Site rules** | Give a site to a space and pages you keep from it are filed there. It can also move its tabs to that space's window, if you turn that on. |
+| **All spaces** | Every space as a card, with covers, pins, sub-spaces and starter setups. |
+| **Dashboard** | Clock, focus timer, goal, calendar, tasks, notes, weather, news feeds and more. Add, resize and move them with Arrange. |
 
 ### Remember
 
@@ -59,7 +61,7 @@ TabSpace is a browser extension that gives every part of your life its own windo
 
 | Feature | What you can do |
 | --- | --- |
-| **Customise** | Colour, light or dark, backdrop or picture, lettering, corners, spacing, layout and motion, for one space or all of them. |
+| **Customise** | Colour, light or dark, backdrop or picture, lettering, corners, spacing, layout and motion, for one space or all of them. Save looks and share them as files. |
 
 ### Go back in time
 
@@ -144,10 +146,14 @@ Everything is stored in your browser. Private spaces take no automatic snapshots
 | `tabs` | Always | Read the titles and addresses of open tabs, and reopen them |
 | `storage` | Always | Remember which window belongs to which space |
 | `alarms` | Always | Take automatic snapshots |
+| `idle` | Always | Stop counting time when you step away |
 | `notifications` | If you turn on reminders | Remind you |
 | `bookmarks` | If you import bookmarks | Read this browser's bookmarks |
+| Access to sites | If you add a news feed | Load those pages |
 
-TabSpace makes no requests of its own.
+One thing can go online without that access, and only if you set it up:
+
+- **Weather** sends the town you typed and its position to open-meteo.com.
 
 ## How it is built
 
@@ -175,6 +181,7 @@ src/services/planner.ts       Tasks and notes
 src/services/links.ts         Link import
 src/services/rules.ts         Sites that belong to a space
 src/services/tidy.ts          Repeats and idle links
+src/services/web.ts           Weather and feeds, the only automatic requests
 src/services/backup.ts        Checked import
 src/services/search.ts        Ranking
 src/hooks/live.ts             Live database and tab state for React
