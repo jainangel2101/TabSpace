@@ -38,6 +38,14 @@ export function matchRule(address: string, rules: SiteRule[]): SiteRule | null {
   })[0] ?? null;
 }
 
+/** Sites that TabSpace never records on its own. Keeping a page by hand still works. */
+export async function excludedSites(): Promise<string[]> {
+  return ((await browser.storage.local.get("excludedSites")) as { excludedSites?: string[] }).excludedSites ?? [];
+}
+
+export const isExcluded = (url: string, sites: string[]) =>
+  matchRule(url, sites.map((site) => ({ site }) as SiteRule)) !== null;
+
 export async function addRule(workspaceId: string, input: string): Promise<SiteRule> {
   const site = normalizeSite(input);
   if (!site) throw new Error("Type a site, like github.com.");
