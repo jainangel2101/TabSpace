@@ -11,7 +11,7 @@ export default defineConfig({
   manifest: ({ manifestVersion }) => ({
     name: "TabSpace",
     description: "Give every part of your life its own browser windows, links and history.",
-    permissions: ["tabs", "storage", "alarms", "idle"],
+    permissions: ["tabs", "storage", "alarms", "idle", "contextMenus"],
     // Version 2 manifests list optional sites together with the permissions.
     optional_permissions: ["notifications", "bookmarks", ...(manifestVersion === 2 ? SITES : [])],
     ...(manifestVersion === 3 && { optional_host_permissions: SITES }),
@@ -28,6 +28,9 @@ export default defineConfig({
         suggested_key: { default: "Alt+Shift+D" },
         description: "Open TabSpace",
       },
+      // Browsers allow only a few preset keys. These are for people to set themselves.
+      "take-snapshot": { description: "Take a snapshot of this space" },
+      "new-space": { description: "Create a space" },
     },
     browser_specific_settings: {
       gecko: {

@@ -266,7 +266,6 @@ export interface Note {
   id: string;
   workspaceId: string;
   body: string;
-  tags?: string[];
   isPinned?: boolean;
   createdAt: number;
   updatedAt: number;
@@ -286,8 +285,8 @@ export interface ParkedTab {
 export type UsageKind = "open" | "focus";
 export interface UsageRow { id: string; day: string; workspaceId: string; kind: UsageKind; seconds: number }
 
-export type AutomationTrigger = "page-opened" | "page-kept" | "space-entered" | "tab-parked-days";
-export type AutomationAction = "suggest-space" | "tag" | "keep" | "read-later" | "add-task" | "open-links" | "remind";
+export type AutomationTrigger = "page-opened" | "page-kept" | "space-entered";
+export type AutomationAction = "tag" | "keep" | "read-later" | "add-task" | "open-links" | "remind";
 export interface Automation {
   id: string;
   name: string;
@@ -298,9 +297,8 @@ export interface Automation {
   titleHas?: string;
   /** The space it applies to, or null for any. */
   inSpace: string | null;
-  days?: number;
   action: AutomationAction;
-  /** The space acted on, or null for the one the page is in. */
+  /** Where kept pages and tasks go, or null for the space the page is in. */
   toSpace: string | null;
   text?: string;
   createdAt: number;

@@ -29,17 +29,18 @@ export function useNow(every: number): Date {
 }
 
 /** A small setting in extension storage, shared live between pages. */
-export function useStored<T>(key: string, initial: T): [T, (value: T) => Promise<void>] {
+export function useStored<T>(key: string, initial: T, kind: "local" | "session" = "local"): [T, (value: T) => Promise<void>] {
+  const store = (browser.storage as unknown as Record<string, typeof browser.storage.local>)[kind];
   const [value, setValue] = useState(initial);
   useEffect(() => {
-    void browser.storage.local.get(key).then((saved) => setValue((saved[key] as T | undefined) ?? initial));
+    void store.get(key).then((saved) => setValue((saved[key] as T | undefined) ?? initial));
     const listen = (changes: Record<string, { newValue?: unknown }>, area: string) => {
-      if (area === "local" && changes[key]) setValue((changes[key].newValue as T | undefined) ?? initial);
+      if (area === kind && changes[key]) setValue((changes[key].newValue as T | undefined) ?? initial);
     };
     browser.storage.onChanged.addListener(listen);
     return () => browser.storage.onChanged.removeListener(listen);
   }, [key]);
-  return [value, (next) => browser.storage.local.set({ [key]: next })];
+  return [value, (next) => store.set({ [key]: next })];
 }
 
 export function useOpenWindows(): OpenWindow[] {
