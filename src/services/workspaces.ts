@@ -510,9 +510,9 @@ export async function saveTabs(
   workspaceId: string,
   incoming: IncomingLink[],
   collectionId: string | null = null,
-): Promise<{ added: number; skipped: number }> {
-  const { length: added } = await saveLinks(workspaceId, [{ collectionId, links: incoming }]);
-  return { added, skipped: incoming.length - added };
+): Promise<{ added: number; skipped: number; ids: string[] }> {
+  const ids = await saveLinks(workspaceId, [{ collectionId, links: incoming }]);
+  return { added: ids.length, skipped: incoming.length - ids.length, ids };
 }
 
 /** Sets a page aside to read, keeping it first if it isn't on the shelf yet. */

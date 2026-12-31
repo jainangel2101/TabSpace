@@ -62,8 +62,38 @@ export function foldersFromFile(html: string): LinkFolder[] {
   return gather(entries, "Bookmarks");
 }
 
+function csvRows(text: string): string[][] {
+  const rows: string[][] = [[""]];
+  let quoted = false;
+  for (let at = 0; at < text.length; at += 1) {
+    const char = text[at];
+    const row = rows[rows.length - 1];
+    if (quoted) {
+      if (char !== '"') row[row.length - 1] += char;
+      else if (text[at + 1] === '"') { row[row.length - 1] += '"'; at += 1; } else quoted = false;
+    } else if (char === '"') quoted = true;
+    else if (char === ",") row.push("");
+    else if (char === "\n") rows.push([""]);
+    else if (char !== "\r") row[row.length - 1] += char;
+  }
+  return rows;
+}
+
+/** Reads a table with a url column, as TabSpace and most link savers export. */
+export function foldersFromCsv(text: string): LinkFolder[] | null {
+  const [head, ...rows] = csvRows(text.replace(/^\uFEFF/, ""));
+  const column = (...names: string[]) => head.findIndex((name) => names.includes(name.trim().toLowerCase()));
+  const url = column("url", "link", "address", "href");
+  if (url < 0 || head.length < 2) return null;
+  const title = column("title", "name");
+  const folder = column("folder", "collection", "category", "list");
+  return gather(rows.filter((row) => row[url]).map((row) => ({ path: [row[folder] ?? ""], link: { url: row[url].trim(), title: row[title] ?? "" } })), "Imported links");
+}
+
 /** Reads OneTab's export, plain addresses or Markdown links. A blank line starts a new folder. */
 export function foldersFromText(text: string): LinkFolder[] {
+  const table = foldersFromCsv(text);
+  if (table) return table;
   const entries: Array<{ path: string[]; link: IncomingLink }> = [];
   text.split(/\r?\n\s*\r?\n/).filter((block) => /https?:\/\//i.test(block)).forEach((block, index) => {
     const path = [index ? `Pasted links ${index + 1}` : "Pasted links"];
