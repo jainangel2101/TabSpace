@@ -11,11 +11,11 @@ TabSpace is a browser extension that gives every part of your life its own windo
 
 [Download](#download) | [What it does](#what-it-does) | [Get started](#get-started) | [Privacy](#privacy-and-permissions) | [How it is built](#how-it-is-built)
 
-> **Latest update, 30 December 2026**
+> **Latest update, 31 December 2026**
 >
-> - Each space has a dashboard with widgets and a focus timer.
-> - All spaces shows every space on one page.
-> - Looks can be saved, shared and reused, and new spaces can start from a ready-made setup.
+> - Tasks have steps, repeats and a board.
+> - Notes take Markdown, checklists and tags.
+> - Many links can be tagged and edited at once, and search has filters.
 
 ## What it does
 
@@ -29,7 +29,7 @@ TabSpace is a browser extension that gives every part of your life its own windo
 | Feature | What you can do |
 | --- | --- |
 | **Spaces** | Each has its own browser windows, colour, look and behaviour. After a restart, windows are matched back to their space. |
-| **Shelf** | Keep links in folders. Keeping never replaces what is there and skips links you already have. Drag tabs onto a folder or another space. |
+| **Shelf** | Keep links in folders. Keeping never replaces what is there and skips links you already have. Drag tabs onto a folder or another space. Tag, annotate, rename or change many at once. |
 | **Site rules** | Give a site to a space and pages you keep from it are filed there. It can also move its tabs to that space's window, if you turn that on. |
 | **All spaces** | Every space as a card, with covers, pins, sub-spaces and starter setups. |
 | **Dashboard** | Clock, focus timer, goal, calendar, tasks, notes, weather, news feeds and more. Add, resize and move them with Arrange. |
@@ -46,16 +46,16 @@ TabSpace is a browser extension that gives every part of your life its own windo
 
 | Feature | What you can do |
 | --- | --- |
-| **Tasks** | Type `finish essay by friday !` to set the day and importance, or drop a tab on the list to come back to it. Today collects what is due. |
-| **Notes** | Every space has its own, saved as you type. |
+| **Tasks** | Type `finish essay by friday !` to set the day and importance, or drop a tab on the list to come back to it. Today collects what is due. Add steps and repeats, or work from a board. |
+| **Notes** | Every space has its own, saved as you type. They take Markdown, checklists and `#tags`. |
 
 ### Find and tidy
 
 | Feature | What you can do |
 | --- | --- |
-| **Search** | Open tabs, kept links, notes, tasks, spaces, history and commands in one place. |
+| **Search** | Open tabs, kept links, notes, tasks, spaces, history and commands in one place. Narrow it with `type:task`, `in:Research`, `tag:docs` or `site:github.com`. |
 | **Import links** | From this browser's bookmarks, a bookmarks file or a pasted list such as a OneTab export. Choose the folders first, undo afterwards. |
-| **Tidy up** | Finds repeated tabs, repeated links and links you haven't opened in a while. Nothing goes until you say so. |
+| **Tidy up** | Finds repeated tabs, repeated links and links you haven't opened in a while. Nothing goes until you say so. It can also look for pages that no longer exist. |
 
 ### Make it yours
 
@@ -147,9 +147,10 @@ Everything is stored in your browser. Private spaces take no automatic snapshots
 | `storage` | Always | Remember which window belongs to which space |
 | `alarms` | Always | Take automatic snapshots |
 | `idle` | Always | Stop counting time when you step away |
+| `contextMenus` | Always | Keep pages, links and text from the right-click menu |
 | `notifications` | If you turn on reminders | Remind you |
 | `bookmarks` | If you import bookmarks | Read this browser's bookmarks |
-| Access to sites | If you add a news feed | Load those pages |
+| Access to sites | If you add a feed or look for dead links | Load those pages |
 
 One thing can go online without that access, and only if you set it up:
 
@@ -181,6 +182,9 @@ src/services/planner.ts       Tasks and notes
 src/services/links.ts         Link import
 src/services/rules.ts         Sites that belong to a space
 src/services/tidy.ts          Repeats and idle links
+src/services/automations.ts   Automations and space suggestions
+src/services/parking.ts       Parked tabs
+src/services/shelf.ts         Editing many links, and finding dead ones
 src/services/web.ts           Weather and feeds, the only automatic requests
 src/services/backup.ts        Checked import
 src/services/search.ts        Ranking
