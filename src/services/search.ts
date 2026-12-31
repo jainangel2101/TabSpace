@@ -6,6 +6,9 @@ export interface SearchItem {
   title: string;
   detail?: string;
   color?: string;
+  space?: string;
+  tags?: string[];
+  domain?: string;
   run: () => unknown;
 }
 
@@ -25,13 +28,35 @@ function scoreWord(word: string, title: string, detail: string): number {
   return index === word.length ? 4 : 0;
 }
 
+const FILTERS = /(?:^|\s)(type|in|space|workspace|tag|site|domain):(?:"([^"]*)"|(\S*))/gi;
+const same = (text: string) => text.toLowerCase().replace(/[\s-]+/g, "").replace(/s$/, "");
+
+/** Pulls out filters like type:task, in:"Side project", tag:docs and site:github.com. */
+export function readQuery(query: string): { words: string; keep: (item: SearchItem) => boolean; filtered: boolean } {
+  const tests: Array<(item: SearchItem) => boolean> = [];
+  const words = query.replace(FILTERS, (_whole, key: string, quoted?: string, plain?: string) => {
+    const value = (quoted ?? plain ?? "").toLowerCase();
+    if (!value) return " ";
+    const kind = key.toLowerCase();
+    if (kind === "type") tests.push((item) => same(item.kind).startsWith(same(value)) || (same(value) === "tab" && item.kind === "open tab"));
+    else if (kind === "tag") tests.push((item) => Boolean(item.tags?.some((tag) => tag.startsWith(value.replace(/^#/, "")))));
+    else if (kind === "site" || kind === "domain") tests.push((item) => Boolean(item.domain?.includes(value)));
+    else tests.push((item) => Boolean(item.space && same(item.space).startsWith(same(value))));
+    return " ";
+  });
+  return { words, keep: (item) => tests.every((test) => test(item)), filtered: tests.length > 0 };
+}
+
 /** Every word must match somewhere. With no query, commands and spaces come first. */
 export function search(items: SearchItem[], query: string, limit = 40): SearchItem[] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const { words: rest, keep, filtered } = readQuery(query);
+  const words = rest.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length && filtered) return items.filter(keep).slice(0, limit);
   if (!words.length) {
     return items.filter((item) => item.kind === "space" || item.kind === "command").slice(0, limit);
   }
   return items
+    .filter(keep)
     .flatMap((item) => {
       const title = item.title.toLowerCase();
       const detail = `${item.detail ?? ""} ${item.kind}`.toLowerCase();

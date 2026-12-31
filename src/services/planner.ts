@@ -80,10 +80,39 @@ export async function addTask(workspaceId: string, draft: TaskDraft & { url?: st
   });
 }
 
-export async function updateTask(id: string, patch: Partial<Pick<Task, "title" | "due" | "important" | "doneAt">>): Promise<void> {
+export async function updateTask(id: string, patch: Partial<Pick<Task, "title" | "due" | "important" | "doneAt" | "startedAt" | "repeat" | "steps">>): Promise<void> {
   if (patch.title !== undefined && !patch.title.trim()) return;
-  await db.tasks.update(id, { ...patch, updatedAt: Date.now() });
+  await db.transaction("rw", db.tasks, async () => {
+    const task = await db.tasks.get(id);
+    if (!task) return;
+    const now = Date.now();
+    if (patch.doneAt && !task.doneAt && task.repeat) {
+      // The next one takes over the repeat, so finishing twice can't make two.
+      await db.tasks.add({
+        ...task, id: crypto.randomUUID(), due: nextDue(task.due, task.repeat, new Date(patch.doneAt)), doneAt: null, startedAt: null,
+        steps: task.steps?.map((step) => ({ ...step, done: false })), createdAt: now, updatedAt: now,
+      });
+      await db.tasks.update(id, { repeat: null });
+    }
+    await db.tasks.update(id, { ...patch, updatedAt: now });
+  });
 }
+
+/** The first repeat after today, counted from the day the task was due. */
+export function nextDue(due: string | null, repeat: NonNullable<Task["repeat"]>, now = new Date()): string {
+  const today = dayKey(now);
+  const [year, month, day] = (due ?? today).split("-").map(Number);
+  for (let step = 1; ; step += 1) {
+    // Day 0 of the following month is the last day of this one: 31 January repeats on 28 February.
+    const date = repeat === "monthly"
+      ? new Date(year, month - 1 + step, Math.min(day, new Date(year, month + step, 0).getDate()))
+      : new Date(year, month - 1, day + step * (repeat === "weekly" ? 7 : 1));
+    if (dayKey(date) > today) return dayKey(date);
+  }
+}
+
+export const tagsIn = (body: string) =>
+  [...new Set([...body.matchAll(/(?:^|\s)#([\p{L}\p{N}][\p{L}\p{N}_-]*)/gu)].map((match) => match[1].toLowerCase()))];
 
 export async function addNote(workspaceId: string, body = ""): Promise<Note> {
   const now = Date.now();

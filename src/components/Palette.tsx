@@ -49,6 +49,7 @@ export function Palette({ load, onClose }: { load: () => Promise<SearchItem[]>; 
           }}
         />
       </div>
+      {!query && <div className="palette-hints">{["type:task", "in:", "tag:", "site:"].map((hint) => <button key={hint} type="button" className="chip" onClick={(event) => { setQuery(hint); setAt(0); (event.currentTarget.closest(".palette")?.querySelector("input"))?.focus(); }}>{hint}</button>)}</div>}
       <ul id="palette-results" role="listbox" ref={list}>
         {results.map((item, index) => {
           const Icon = ICONS[item.kind];
