@@ -11,6 +11,7 @@ import {
   getOpenWindows, isSupportedUrl, minimizeWindow, moveTab, openTabsIn, openWindow, showWindow, wasJustPlaced,
   type OpenWindow,
 } from "./browser";
+import { afterKeeping, runAutomations } from "./automations";
 import { matchRule } from "./rules";
 import { captureSnapshot, groupByWindow, listSessions } from "./sessions";
 import { readLater, saveTabs } from "./workspaces";
@@ -158,6 +159,7 @@ async function enterSpace(spaceId: string): Promise<{ opened: number }> {
   const front = (await getOpenWindows()).filter((win) => owners[win.id] === spaceId).pop();
   if (front) await showWindow(front.id);
   await db.workspaces.update(spaceId, { lastAccessedAt: Date.now() });
+  if (state.current !== spaceId) await runAutomations({ trigger: "space-entered", spaceId, windowId: front?.id });
   return { opened };
 }
 
@@ -209,7 +211,8 @@ async function quickCapture(
     await readLater(target.id, link, folder);
     return { added: 1, space: target.name };
   }
-  const { added } = await saveTabs(target.id, [link], folder);
+  const { added, ids } = await saveTabs(target.id, [link], folder);
+  await afterKeeping(target.id, ids);
   return { added, space: target.name };
 }
 
@@ -224,6 +227,21 @@ export async function routeTab(tab: { id: number; windowId: number; url: string 
   if (!windows.some((win) => win.id === tab.windowId)) return false;
   const [target] = windowsOf(rule.workspaceId, windows, state);
   return target ? moveTab(tab.id, tab.windowId, target.id) : false;
+}
+
+/** Brings back parked tabs whose time has come, once their space is open. */
+export async function wakeParked(now = Date.now()): Promise<number> {
+  const due = await db.parked.where("wakeAt").belowOrEqual(now).toArray();
+  if (!due.length) return 0;
+  const [state, windows] = await Promise.all([getSpaceState(), getOpenWindows()]);
+  let woken = 0;
+  for (const tab of due) {
+    const [target] = windowsOf(tab.workspaceId, windows, state);
+    if (!target || !(await openTabsIn(target.id, [tab]))) continue;
+    await db.parked.delete(tab.id);
+    woken += 1;
+  }
+  return woken;
 }
 
 const lastChecked = new Map<string, number>();

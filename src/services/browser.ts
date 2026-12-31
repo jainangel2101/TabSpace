@@ -110,6 +110,16 @@ export async function focusTab(tab: Pick<OpenTab, "id" | "windowId">): Promise<v
   else await browser.windows.update(tab.windowId, { focused: true });
 }
 
+/** Frees a tab's memory. It stays in the tab bar and reloads when visited. Returns how many slept. */
+export async function sleepTabs(tabs: OpenTab[]): Promise<number> {
+  let slept = 0;
+  for (const tab of tabs) {
+    if (tab.active) continue;
+    try { await browser.tabs.discard(tab.id); slept += 1; } catch { /* Playing sound, or already asleep. */ }
+  }
+  return slept;
+}
+
 export async function closeTab(id: number): Promise<void> {
   await browser.tabs.remove(id);
 }
