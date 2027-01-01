@@ -2,6 +2,7 @@ import { db } from "../database/db";
 import { extractDomain } from "../database/defaults";
 import type { SavedSession, SessionTabEntry, SessionTrigger } from "../types";
 import type { OpenTab, OpenWindow } from "./browser";
+import { excludedSites, isExcluded } from "./rules";
 
 export const KEEP_AUTO = 60;
 export const KEEP_PRE_RESTORE = 10;
@@ -48,7 +49,8 @@ export async function captureSnapshot(
   windows: OpenWindow[],
   trigger: SessionTrigger,
 ): Promise<SavedSession | null> {
-  const tabs = toEntries(windows);
+  const excluded = await excludedSites();
+  const tabs = toEntries(windows).filter((tab) => !isExcluded(tab.url, excluded));
   if (!tabs.length) return null;
   return db.transaction("rw", db.sessions, async () => {
     const history = await listSessions(workspaceId);
@@ -69,15 +71,15 @@ export async function captureSnapshot(
   });
 }
 
-export interface SessionDiff {
+export interface SessionDiff<T extends { url: string } = OpenTab> {
   /** Ids of snapshot tabs that are no longer open. */
   closedSince: Set<string>;
-  openedSince: OpenTab[];
+  openedSince: T[];
 }
 
 /** Compares a snapshot with what is open now, counting repeated URLs correctly. */
-export function diffWithNow(session: SavedSession, open: OpenTab[]): SessionDiff {
-  const remaining = new Map<string, OpenTab[]>();
+export function diffWithNow<T extends { url: string }>(session: SavedSession, open: T[]): SessionDiff<T> {
+  const remaining = new Map<string, T[]>();
   for (const tab of open) remaining.set(tab.url, [...(remaining.get(tab.url) ?? []), tab]);
   const closedSince = new Set<string>();
   for (const tab of session.tabs) {
