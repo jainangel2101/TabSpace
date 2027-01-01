@@ -123,7 +123,7 @@ const task = z.object({
 }).transform((value): Task => value);
 
 const note = z.object({
-  id, workspaceId: id, body: text(100_000), tags: z.array(z.string().max(80)).optional().catch(undefined), isPinned: flag, createdAt: time, updatedAt: time,
+  id, workspaceId: id, body: text(100_000), isPinned: flag, createdAt: time, updatedAt: time,
 }).transform((value): Note => value);
 
 const rule = z.object({
@@ -140,10 +140,10 @@ const usageRow = z.object({
 }).transform((value): UsageRow => value);
 
 const automation = z.object({
-  id, name: text(80), enabled: flag, trigger: z.enum(["page-opened", "page-kept", "space-entered", "tab-parked-days"]),
+  id, name: text(80), enabled: flag, trigger: z.enum(["page-opened", "page-kept", "space-entered"]),
   site: text(300).optional().catch(undefined), titleHas: text(200).optional().catch(undefined),
-  inSpace: z.string().nullable().catch(null), days: z.number().min(1).max(365).optional().catch(undefined),
-  action: z.enum(["suggest-space", "tag", "keep", "read-later", "add-task", "open-links", "remind"]),
+  inSpace: z.string().nullable().catch(null),
+  action: z.enum(["tag", "keep", "read-later", "add-task", "open-links", "remind"]),
   toSpace: z.string().nullable().catch(null), text: text(2_000).optional().catch(undefined), createdAt: time,
 }).transform((value): Automation => value);
 
