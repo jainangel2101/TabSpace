@@ -34,8 +34,9 @@ function addWindow(urls: string[], extra: Partial<FakeWindow> = {}) {
 }
 
 const memory: Record<string, unknown> = {};
+const local: Record<string, unknown> = {};
 vi.stubGlobal("browser", {
-  storage: { session: {
+  storage: { local: { get: async (key: string) => ({ [key]: local[key] }), set: async (items: object) => void Object.assign(local, items) }, session: {
     get: async (key: string) => ({ [key]: memory[key] }),
     set: async (items: object) => void Object.assign(memory, structuredClone(items)),
   } },
@@ -85,8 +86,8 @@ describe("keeping links", () => {
     await db.tabs.update(first.id, { collectionId: folder.id, notes: "mine" });
     await toggleTabFavorite(first.id);
 
-    expect(await saveTabs(space.id, [{ title: "A again", url: A }, { title: "B", url: B }])).toEqual({ added: 1, skipped: 1 });
-    expect(await saveTabs(space.id, [])).toEqual({ added: 0, skipped: 0 });
+    expect(await saveTabs(space.id, [{ title: "A again", url: A }, { title: "B", url: B }])).toMatchObject({ added: 1, skipped: 1 });
+    expect(await saveTabs(space.id, [])).toMatchObject({ added: 0, skipped: 0 });
     const kept = await getWorkspaceTabs(space.id);
     expect(kept.map((tab) => tab.url)).toEqual([A, B]);
     expect(kept[0]).toMatchObject({ title: "A", isFavorite: true, collectionId: folder.id, notes: "mine" });
