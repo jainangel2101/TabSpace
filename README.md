@@ -11,11 +11,11 @@ TabSpace is a browser extension that gives every part of your life its own windo
 
 [Download](#download) | [What it does](#what-it-does) | [Get started](#get-started) | [Privacy](#privacy-and-permissions) | [How it is built](#how-it-is-built)
 
-> **Latest update, 31 December 2026**
+> **Latest update, 1 January 2027**
 >
-> - Tasks have steps, repeats and a board.
-> - Notes take Markdown, checklists and tags.
-> - Many links can be tagged and edited at once, and search has filters.
+> - Automations and parked tabs are ready to use.
+> - Insights shows where your time went.
+> - Backups can be encrypted, a PIN can cover a space, and Privacy lists what is kept.
 
 ## What it does
 
@@ -39,8 +39,9 @@ TabSpace is a browser extension that gives every part of your life its own windo
 | Feature | What you can do |
 | --- | --- |
 | **Timeline** | Open spaces are recorded automatically, every 2 minutes by default and only when something changed. Drag back to see a space as it was, and reopen just the tabs you have closed since. |
-| **Backups** | Export everything to a file. Importing shows what would be added first and never changes what you have. |
+| **Backups** | Export everything to a file. Importing shows what would be added first and never changes what you have. Encrypt a backup with a password, or export links, tasks and notes as bookmarks, Markdown or CSV. |
 | **Read later** | Press the clock on a tab to set it aside and close it. The queue is on Today, oldest first. |
+| **Park and sleep** | Put tabs away until you want them or until a set time, or put them to sleep in the tab bar. |
 
 ### Plan
 
@@ -48,6 +49,8 @@ TabSpace is a browser extension that gives every part of your life its own windo
 | --- | --- |
 | **Tasks** | Type `finish essay by friday !` to set the day and importance, or drop a tab on the list to come back to it. Today collects what is due. Add steps and repeats, or work from a board. |
 | **Notes** | Every space has its own, saved as you type. They take Markdown, checklists and `#tags`. |
+| **Automations** | When you open a page, keep one or switch space: keep, tag, set aside, add a task, open pages or remind. Try each one first. None can close, move or delete. |
+| **Insights** | Time per space, focus time, finished and late tasks, and forgotten links. |
 
 ### Find and tidy
 
@@ -62,6 +65,7 @@ TabSpace is a browser extension that gives every part of your life its own windo
 | Feature | What you can do |
 | --- | --- |
 | **Customise** | Colour, light or dark, backdrop or picture, lettering, corners, spacing, layout and motion, for one space or all of them. Save looks and share them as files. |
+| **Privacy** | Leave sites out of snapshots, take back permissions, cover a space with a PIN or erase everything. The PIN hides a space but doesn't encrypt it. |
 
 ### Go back in time
 
@@ -185,6 +189,8 @@ src/services/tidy.ts          Repeats and idle links
 src/services/automations.ts   Automations and space suggestions
 src/services/parking.ts       Parked tabs
 src/services/shelf.ts         Editing many links, and finding dead ones
+src/services/export.ts        CSV, Markdown, bookmarks and single-space files
+src/services/vault.ts         Encrypted backups and the PIN
 src/services/web.ts           Weather and feeds, the only automatic requests
 src/services/backup.ts        Checked import
 src/services/search.ts        Ranking
