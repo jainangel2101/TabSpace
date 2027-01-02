@@ -11,11 +11,10 @@ TabSpace is a browser extension that gives every part of your life its own windo
 
 [Download](#download) | [What it does](#what-it-does) | [Get started](#get-started) | [Privacy](#privacy-and-permissions) | [How it is built](#how-it-is-built)
 
-> **Latest update, 1 January 2027**
+> **Latest update, 2 January 2027**
 >
-> - Automations and parked tabs are ready to use.
-> - Insights shows where your time went.
-> - Backups can be encrypted, a PIN can cover a space, and Privacy lists what is kept.
+> - The optional AI helper works with your own key and shows what it sends first.
+> - Folders can sit inside folders, and smart folders fill themselves.
 
 ## What it does
 
@@ -33,6 +32,7 @@ TabSpace is a browser extension that gives every part of your life its own windo
 | **Site rules** | Give a site to a space and pages you keep from it are filed there. It can also move its tabs to that space's window, if you turn that on. |
 | **All spaces** | Every space as a card, with covers, pins, sub-spaces and starter setups. |
 | **Dashboard** | Clock, focus timer, goal, calendar, tasks, notes, weather, news feeds and more. Add, resize and move them with Arrange. |
+| **Smart folders** | Folders that fill themselves by site, tag, words or state. Ordinary folders can have colours and sit inside each other. |
 
 ### Remember
 
@@ -59,6 +59,7 @@ TabSpace is a browser extension that gives every part of your life its own windo
 | **Search** | Open tabs, kept links, notes, tasks, spaces, history and commands in one place. Narrow it with `type:task`, `in:Research`, `tag:docs` or `site:github.com`. |
 | **Import links** | From this browser's bookmarks, a bookmarks file or a pasted list such as a OneTab export. Choose the folders first, undo afterwards. |
 | **Tidy up** | Finds repeated tabs, repeated links and links you haven't opened in a while. Nothing goes until you say so. It can also look for pages that no longer exist. |
+| **AI helper** | Optional. Connect your own API key to catch up on a space, sort loose links, plan a goal or ask a question. You see the exact text before it is sent, and it only suggests. |
 
 ### Make it yours
 
@@ -154,11 +155,13 @@ Everything is stored in your browser. Private spaces take no automatic snapshots
 | `contextMenus` | Always | Keep pages, links and text from the right-click menu |
 | `notifications` | If you turn on reminders | Remind you |
 | `bookmarks` | If you import bookmarks | Read this browser's bookmarks |
+| `tabGroups` | If you import tab groups | Read open tab groups, in Chrome and Edge |
 | Access to sites | If you add a feed or look for dead links | Load those pages |
 
-One thing can go online without that access, and only if you set it up:
+Two things can go online without that access, and only if you set them up:
 
 - **Weather** sends the town you typed and its position to open-meteo.com.
+- **The AI helper** calls api.anthropic.com with your own key, only when you press Send, and your account is charged. It sends titles, shortened addresses, tasks and, if ticked, notes from one space. It never sends page contents, private or locked spaces, or sites you leave out. The key is kept unencrypted in extension storage, or in memory only if you choose, and is not in backups.
 
 ## How it is built
 
@@ -188,10 +191,12 @@ src/services/rules.ts         Sites that belong to a space
 src/services/tidy.ts          Repeats and idle links
 src/services/automations.ts   Automations and space suggestions
 src/services/parking.ts       Parked tabs
+src/services/folders.ts       Nested and smart folders
 src/services/shelf.ts         Editing many links, and finding dead ones
 src/services/export.ts        CSV, Markdown, bookmarks and single-space files
 src/services/vault.ts         Encrypted backups and the PIN
 src/services/web.ts           Weather and feeds, the only automatic requests
+src/services/assistant.ts     What the AI helper sends, and using a suggestion
 src/services/backup.ts        Checked import
 src/services/search.ts        Ranking
 src/hooks/live.ts             Live database and tab state for React
