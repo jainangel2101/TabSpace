@@ -95,6 +95,13 @@ describe("links", () => {
     await parkTabs(space.id, [page("https://one.test/")], wakeTime("", now));
     expect(await db.parked.count()).toBe(1);
   });
+
+  it("keeps parked tabs in the order they had", async () => {
+    const space = await createWorkspace({ name: "A" });
+    const urls = Array.from({ length: 12 }, (_, index) => `https://${index}.test/`);
+    await parkTabs(space.id, urls.map((url) => page(url)), null);
+    expect((await db.parked.where("workspaceId").equals(space.id).sortBy("parkedAt")).map((tab) => tab.url)).toEqual(urls);
+  });
 });
 
 describe("automations", () => {
