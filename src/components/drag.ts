@@ -13,6 +13,8 @@ export const dropTarget = (onItem: (item: Dragged) => void) => ({
   onDragOver: (event: React.DragEvent) => {
     if (!event.dataTransfer.types.includes(TYPE)) return;
     event.preventDefault();
+    // A folder inside another takes the drop for itself.
+    event.stopPropagation();
     (event.currentTarget as HTMLElement).dataset.over = "true";
   },
   onDragLeave: (event: React.DragEvent) => { delete (event.currentTarget as HTMLElement).dataset.over; },
@@ -21,6 +23,7 @@ export const dropTarget = (onItem: (item: Dragged) => void) => ({
     const data = event.dataTransfer.getData(TYPE);
     if (!data) return;
     event.preventDefault();
+    event.stopPropagation();
     onItem(JSON.parse(data) as Dragged);
   },
 });

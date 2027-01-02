@@ -335,11 +335,10 @@ export async function duplicateWorkspace(id: string): Promise<Workspace> {
           ...col,
           id: newId,
           workspaceId: copy.id,
-          parentId: null,
           createdAt: now,
           updatedAt: now,
         };
-      });
+      }).map((col) => ({ ...col, parentId: (col.parentId && collectionIdMap.get(col.parentId)) || null }));
       if (clonedCollections.length) {
         await db.collections.bulkAdd(clonedCollections);
       }
@@ -389,7 +388,7 @@ export async function touchWorkspaceAccess(id: string): Promise<void> {
 export async function deleteWorkspace(id: string): Promise<void> {
   await db.transaction(
     "rw",
-    [db.workspaces, db.collections, db.tabs, db.sessions, db.activity, db.tasks, db.notes, db.rules, db.parked, db.usage, db.automations],
+    [db.workspaces, db.collections, db.tabs, db.sessions, db.activity, db.tasks, db.notes, db.rules, db.parked, db.usage, db.automations, db.closed],
     async () => {
       // Re-parent child sub-workspaces instead of silently destroying them.
       await db.workspaces.where("parentId").equals(id).modify({ parentId: null });
@@ -403,6 +402,7 @@ export async function deleteWorkspace(id: string): Promise<void> {
       await db.rules.where("workspaceId").equals(id).delete();
       await db.parked.where("workspaceId").equals(id).delete();
       await db.usage.where("workspaceId").equals(id).delete();
+      await db.closed.where("workspaceId").equals(id).delete();
       await db.automations.filter((row) => row.inSpace === id || row.toSpace === id).delete();
     },
   );
@@ -445,6 +445,9 @@ export async function deleteCollection(collectionId: string): Promise<void> {
   await db.transaction("rw", db.collections, db.tabs, db.rules, async () => {
     await db.rules.filter((rule) => rule.collectionId === collectionId).modify({ collectionId: null });
     await db.tabs.where("collectionId").equals(collectionId).modify({ collectionId: null });
+    // Folders inside it move up a level.
+    const parentId = (await db.collections.get(collectionId))?.parentId ?? null;
+    await db.collections.where("parentId").equals(collectionId).modify({ parentId });
     await db.collections.delete(collectionId);
   });
 }
