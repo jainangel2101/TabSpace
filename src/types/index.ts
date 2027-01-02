@@ -92,6 +92,7 @@ export interface Workspace {
   appearance?: WorkspaceAppearance;
   behavior: WorkspaceBehavior;
   board?: BoardWidget[];
+  smart?: SmartFolder[];
   goal?: { text: string; done: boolean; day: string };
   /** A temporary space is archived, never deleted, at this time. */
   expiresAt?: number;
@@ -114,6 +115,16 @@ export interface TabCollection {
   updatedAt: number;
 }
 
+/** A folder that shows every link matching all its conditions. It holds nothing itself. */
+export interface SmartFolder {
+  id: string;
+  name: string;
+  words?: string;
+  site?: string;
+  tag?: string;
+  show: "any" | "unopened" | "idle" | "starred" | "later" | "noted";
+}
+
 export type SavedTabStatus = "active" | "inactive" | "broken";
 
 export interface SavedTab {
@@ -134,6 +145,10 @@ export interface SavedTab {
   lastOpenedAt?: number;
   /** When it was set aside to read later. Empty once read. */
   queuedAt?: number;
+  /** Minutes the page takes to read, once worked out. */
+  minutes?: number;
+  /** Percent read, as the person marked it. */
+  progress?: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -160,6 +175,7 @@ export interface SavedSession {
   tabs: SessionTabEntry[];
   windowCount: number;
   pinnedCount: number;
+  isStarred?: boolean;
   savedAt: number;
 }
 
@@ -281,6 +297,9 @@ export interface ParkedTab {
   parkedAt: number;
   wakeAt: number | null;
 }
+
+/** A tab closed lately, by hand or by the browser. */
+export interface ClosedTab { id: string; workspaceId: string; title: string; url: string; favicon?: string; closedAt: number }
 
 export type UsageKind = "open" | "focus";
 export interface UsageRow { id: string; day: string; workspaceId: string; kind: UsageKind; seconds: number }

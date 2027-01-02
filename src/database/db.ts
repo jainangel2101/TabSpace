@@ -3,6 +3,7 @@ import type {
   AppPreferences,
   Automation,
   AutomationRun,
+  ClosedTab,
   CustomizationProfile,
   LegacySavedSessionV1,
   LegacySavedTabV1,
@@ -46,6 +47,7 @@ export class TabSpaceDatabase extends Dexie {
   usage!: Table<UsageRow, string>;
   automations!: Table<Automation, string>;
   runs!: Table<AutomationRun, string>;
+  closed!: Table<ClosedTab, string>;
 
   constructor(name = "tabspace-local") {
     super(name);
@@ -112,6 +114,7 @@ export class TabSpaceDatabase extends Dexie {
       automations: "id",
       runs: "id, at",
     });
+    this.version(6).stores({ closed: "id, workspaceId" });
   }
 }
 

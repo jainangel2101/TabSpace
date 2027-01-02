@@ -13,7 +13,7 @@ export default defineConfig({
     description: "Give every part of your life its own browser windows, links and history.",
     permissions: ["tabs", "storage", "alarms", "idle", "contextMenus"],
     // Version 2 manifests list optional sites together with the permissions.
-    optional_permissions: ["notifications", "bookmarks", ...(manifestVersion === 2 ? SITES : [])],
+    optional_permissions: ["notifications", "bookmarks", ...(manifestVersion === 2 ? SITES : ["tabGroups" as const])],
     ...(manifestVersion === 3 && { optional_host_permissions: SITES }),
     commands: {
       "open-palette": {
