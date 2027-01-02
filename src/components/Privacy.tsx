@@ -47,6 +47,7 @@ export function Privacy({ onNotice, onError }: { onNotice: (text: string) => voi
       await db.transaction("rw", db.tables, () => Promise.all(db.tables.map((table) => table.clear())));
       localStorage.clear();
       await browser.storage.local.clear();
+      await browser.storage.session.remove("claudeKey");
       await browser.storage.local.set({ welcome: true });
       location.reload();
     } catch (error) { onError(error); }
@@ -57,7 +58,7 @@ export function Privacy({ onNotice, onError }: { onNotice: (text: string) => voi
       <section className="title"><div><h1>Privacy and data</h1><p>Everything is saved on this device. There is no account, no tracking and no TabSpace server.</p></div></section>
       <div className="privacy">
         <section><h2>What's stored</h2><p>{NAMES.map(([, name], index) => plural(counts[index] ?? 0, name)).join(", ")}.{size !== undefined && ` About ${(size / 1_048_576).toFixed(1)} MB.`}</p></section>
-        <section><h2>What goes online</h2><p>Only what you set up yourself: the weather widget asks open-meteo.com about your town, a news feed loads from its own site, and "Look for dead links" contacts the sites you kept. Page icons load from the sites they belong to.</p></section>
+        <section><h2>What goes online</h2><p>Only what you set up yourself: the weather widget asks open-meteo.com about your town, a news feed loads from its own site, and "Look for dead links" contacts the sites you kept. The AI helper, if you connect it, sends Anthropic the text it shows you, each time you press Send. Page icons load from the sites they belong to.</p></section>
         <section className="form"><h2>Sites to leave out</h2><p>Snapshots and automations skip these. You can still keep a page by hand.</p>
           {sites.map((name) => <div key={name} className="line"><strong>{name}</strong><button type="button" className="icon-button" aria-label={`Record ${name} again`} title="Remove" onClick={() => void setSites(sites.filter((item) => item !== name))}><X size={15} /></button></div>)}
           <form className="inline" onSubmit={(event) => {

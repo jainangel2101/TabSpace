@@ -18,6 +18,7 @@ import {
   listCollections, markTabOpened, nestSpaces, readLater, reorderWorkspaces, saveTabs, saveWorkspaceAsTemplate, sortWorkspaces, unarchiveWorkspace,
 } from "../services/workspaces";
 import type { Note, SavedSession, SavedTab, TabCollection, Task, Workspace, WorkspaceTemplate } from "../types";
+import { Assistant } from "./Assistant";
 import { Automations } from "./Automations";
 import { Board } from "./Board";
 import { Dock } from "./Dock";
@@ -42,7 +43,7 @@ import { Timeline } from "./Timeline";
 
 import { Welcome } from "./Welcome";
 
-type Page = "home" | "today" | "insights" | "automations" | "privacy";
+type Page = "home" | "today" | "insights" | "automations" | "privacy" | "assistant";
 interface Toast { text: string; undo?: () => unknown; isError?: boolean }
 
 export function App({ narrow = false }: { narrow?: boolean }) {
@@ -256,6 +257,7 @@ export function App({ narrow = false }: { narrow?: boolean }) {
       ["Show all spaces", () => setPage("home")],
       ["Show insights", () => setPage("insights")],
       ["Show automations", () => setPage("automations")],
+      ["Ask the AI helper", () => setPage("assistant")],
       ["Show privacy and data", () => setPage("privacy")],
       ["Show what to read later", () => setPage("today")],
       ["Tidy up this space", openTidy],
@@ -345,6 +347,7 @@ export function App({ narrow = false }: { narrow?: boolean }) {
           <button type="button" className="icon-button" aria-label="Customise" title="Customise" aria-pressed={studio} onClick={() => setStudio(!studio)}><PaletteIcon size={18} /></button>
           <button type="button" className="icon-button" aria-label="More" title="More" {...{ popovertarget: "space-menu" }}><MoreHorizontal size={18} /></button>
           <div id="space-menu" ref={menu} {...{ popover: "auto" }} className="menu">
+            <button type="button" onClick={() => { menu.current?.hidePopover(); setPage("assistant"); }}>AI helper</button>
             <button type="button" onClick={() => { menu.current?.hidePopover(); setPage("insights"); }}>Insights</button>
             <button type="button" onClick={() => { menu.current?.hidePopover(); setPage("automations"); }}>Automations</button>
             <button type="button" onClick={() => { menu.current?.hidePopover(); setPage("privacy"); }}>Privacy and data</button>
@@ -382,6 +385,8 @@ export function App({ narrow = false }: { narrow?: boolean }) {
           <Insights spaces={openSpaces} tasks={allTasks} links={allLinks} onSelect={select} />
         ) : page === "automations" ? (
           <Automations spaces={spaces} />
+        ) : page === "assistant" ? (
+          <Assistant space={openSpaces.find((item) => item.id === id) ?? null} tabs={openTabs} onNotice={(text, undo) => setToast({ text, undo })} onError={fail} />
         ) : page === "privacy" ? (
           <Privacy onNotice={(text) => setToast({ text })} onError={fail} />
         ) : space && locked ? (
