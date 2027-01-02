@@ -19,7 +19,8 @@ export function wakeTime(choice: WakeChoice, now = new Date()): number | null {
 
 export async function parkTabs(workspaceId: string, tabs: IncomingLink[], wakeAt: number | null): Promise<ParkedTab[]> {
   const now = Date.now();
-  const rows = tabs.map((tab): ParkedTab => ({ id: crypto.randomUUID(), workspaceId, title: tab.title, url: tab.url, favicon: tab.favicon, parkedAt: now, wakeAt }));
+  // A step apart, so they stay in the order they had.
+  const rows = tabs.map((tab, index): ParkedTab => ({ id: crypto.randomUUID(), workspaceId, title: tab.title, url: tab.url, favicon: tab.favicon, parkedAt: now + index, wakeAt }));
   await db.transaction("rw", db.parked, db.workspaces, async () => {
     if (!(await db.workspaces.get(workspaceId))) throw new Error("That space no longer exists.");
     await db.parked.bulkAdd(rows);
